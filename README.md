@@ -445,3 +445,10 @@ receipt. `update_valkey_tls_mode` changes intent through the public API; changin
 to required closes plaintext sessions. Old nodes require replacement first,
 reported as 409. Wait for `parameters_applied` before claiming completion.
 All authorization, validation and audit decisions remain in the API.
+### PostgreSQL access
+
+- `list_postgres_access` returns the last observed logins, database owners and operation status.
+- `change_postgres_access` accepts a project and cluster UUID, action and target name.
+  Supply owner for database creation or ownership changes, database for public schema profiles.
+  Confirm the exact target for changes and deletions. Password results are sensitive and shown once.
+  A pending operation has not been applied yet. Check the catalog before retrying.

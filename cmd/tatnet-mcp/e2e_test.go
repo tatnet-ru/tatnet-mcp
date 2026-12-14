@@ -97,6 +97,14 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	switch {
+	case strings.HasSuffix(r.URL.Path, "/pg-clusters/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/access"):
+		if r.Method == "GET" {
+			js(200, map[string]any{"status": "ready"})
+			return
+		}
+		var input map[string]string
+		json.NewDecoder(r.Body).Decode(&input)
+		js(202, input)
 	case strings.HasSuffix(r.URL.Path, "/pg-clusters/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/read-replicas") && r.Method == "PUT":
 		var body struct {
 			Count int `json:"read_replica_count"`
@@ -363,6 +371,7 @@ func TestToolsHaveAnnotations(t *testing.T) {
 		"list_volumes": "ro", "attach_app_volume": "add", "detach_app_volume": "destroy",
 
 		"create_valkey_cluster": "add", "get_valkey_cluster": "ro", "update_valkey_tls_mode": "destroy",
+		"list_postgres_access": "ro", "change_postgres_access": "destroy",
 	}
 	if len(res.Tools) != len(want) {
 		t.Errorf("want %d tools, got %d", len(want), len(res.Tools))
@@ -956,5 +965,29 @@ func TestAppVolumeToolsUsePublicAPIAndPreserveAppOwner(t *testing.T) {
 	_, text, failed = call(t, session, "detach_app_volume", map[string]any{"project_id": projectID, "volume_id": volumeID, "app_id": appID})
 	if failed || attached {
 		t.Fatalf("detach: %s", text)
+	}
+}
+
+func TestPostgresAccess(t *testing.T) {
+	_, srv := setup(t)
+	s, err := connect(t, srv.URL, goodKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	args := map[string]any{"project_id": "11111111-1111-4111-8111-111111111111", "cluster_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+	out, msg, bad := call(t, s, "list_postgres_access", args)
+	if bad || out["data"].(map[string]any)["status"] != "ready" {
+		t.Fatal(msg)
+	}
+	args["name"] = "reports"
+	args["action"] = "drop_database"
+	if _, _, bad = call(t, s, "change_postgres_access", args); !bad {
+		t.Fatal("unconfirmed deletion")
+	}
+	args["confirm"] = "reports"
+	out, msg, bad = call(t, s, "change_postgres_access", args)
+	if bad || out["data"].(map[string]any)["action"] != "drop_database" {
+		t.Fatal(msg)
 	}
 }
