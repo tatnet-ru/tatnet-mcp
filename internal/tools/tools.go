@@ -138,6 +138,7 @@ func (t *Tools) Register(s *mcp.Server) {
 	t.registerBalance(s)
 	t.registerS3(s)
 	t.registerPostgres(s)
+	t.registerPgAccess(s)
 	t.registerVMPlans(s)
 	t.registerApps(s)
 	t.registerBuilds(s)
