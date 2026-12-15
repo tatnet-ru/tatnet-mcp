@@ -371,6 +371,10 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
 
+The server checks the public API contract on startup and every two minutes.
+Project client configuration and diagnostics appear only when their respective
+routes are available. Refresh cached tool lists after an API rollout.
+
 Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
 `execute_sql` from this connection. The flag applies to each request. Choose
 read access during OAuth consent to enforce the restriction on the grant itself.

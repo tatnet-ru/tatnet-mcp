@@ -1,0 +1,80 @@
+package tools
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestSupabaseCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		paths   string
+		want    supabaseAPI
+		invalid bool
+	}{
+		{`{}`, supabaseAPI{}, true},
+		{`{"/supabase/{database_id}/query":{"post":{}}}`, supabaseAPI{}, false},
+		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}":{"get":{}},"/supabase/{database_id}/publishable-keys":{"get":{}}}`, supabaseAPI{project: true}, false},
+		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/functions":{"get":{}},"/supabase/{database_id}/functions/{slug}":{"get":{}},"/supabase/{database_id}/logs":{"post":{}}}`, supabaseAPI{diagnostics: true}, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/openapi.json" || r.Header.Get("Authorization") != "" {
+				t.Error("unexpected discovery request")
+			}
+			io.WriteString(w, `{"paths":`+tc.paths+`}`)
+		}))
+		got, err := New(srv.URL + "/v1").discoverSupabase(context.Background())
+		srv.Close()
+		if got != tc.want || (err != nil) != tc.invalid {
+			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestRollingSupabaseAPI(t *testing.T) {
+	ctx := context.Background()
+	impl := &mcp.Implementation{Name: "test", Version: "0"}
+	s := mcp.NewServer(impl, nil)
+	tools := New("http://example.test")
+	tools.RegisterSupabase(s)
+	s.RemoveTools("execute_sql")
+	a, b := mcp.NewInMemoryTransports()
+	server, err := s.Connect(ctx, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	c, err := mcp.NewClient(impl, nil).Connect(ctx, b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	current := supabaseAPI{true, true}
+	for _, next := range []supabaseAPI{{}, {project: true}, {true, true}, {}} {
+		tools.updateSupabase(s, current, next)
+		current = next
+		list, err := c.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 13
+		if next.project {
+			count += 3
+		}
+		if next.diagnostics {
+			count += 3
+		}
+		if len(list.Tools) != count {
+			t.Fatal(len(list.Tools), count)
+		}
+		for _, tool := range list.Tools {
+			if tool.Name == "execute_sql" {
+				t.Fatal("write enabled")
+			}
+		}
+	}
+}

@@ -57,6 +57,9 @@ func (t *Tools) registerProject(s *mcp.Server) {
 		}
 		return nil, result, nil
 	})
+}
+
+func (t *Tools) registerGuidesAndTypes(s *mcp.Server) {
 	add(s, &mcp.Tool{Name: "search_docs", Description: "Search the bundled TatNet Supabase guide by keywords in English or Russian. No database or external search request.", Annotations: readOnly("Search Supabase guides")}, searchGuides)
 	add(s, &mcp.Tool{Name: "generate_typescript_types", Description: "Generate TypeScript Row, Insert and Update types for tables and views. Unknown PostgreSQL types map to unknown. Excludes RPC signatures.", Annotations: readOnly("Generate TypeScript types")}, t.generateTypes)
 }
