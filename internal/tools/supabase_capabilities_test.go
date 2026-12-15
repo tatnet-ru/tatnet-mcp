@@ -17,6 +17,7 @@ func TestSupabaseCapabilities(t *testing.T) {
 		invalid bool
 	}{
 		{`{}`, supabaseAPI{}, true},
+		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/functions/{slug}/deploy":{"post":{}},"/supabase/{database_id}/functions/{slug}/builds/{build_id}":{"get":{}}}`, supabaseAPI{deployment: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}}}`, supabaseAPI{}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}":{"get":{}},"/supabase/{database_id}/publishable-keys":{"get":{}}}`, supabaseAPI{project: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/functions":{"get":{}},"/supabase/{database_id}/functions/{slug}":{"get":{}},"/supabase/{database_id}/logs":{"post":{}}}`, supabaseAPI{diagnostics: true}, false},
@@ -41,7 +42,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 	s := mcp.NewServer(impl, nil)
 	tools := New("http://example.test")
 	tools.RegisterSupabase(s)
-	s.RemoveTools("execute_sql")
+	s.RemoveTools("execute_sql", "deploy_edge_function")
 	a, b := mcp.NewInMemoryTransports()
 	server, err := s.Connect(ctx, a, nil)
 	if err != nil {
@@ -53,9 +54,9 @@ func TestRollingSupabaseAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	current := supabaseAPI{true, true}
-	for _, next := range []supabaseAPI{{}, {project: true}, {true, true}, {}} {
-		tools.updateSupabase(s, current, next)
+	current := supabaseAPI{true, true, true}
+	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true}, {}} {
+		tools.updateSupabase(s, current, next, false)
 		current = next
 		list, err := c.ListTools(ctx, nil)
 		if err != nil {
@@ -68,11 +69,14 @@ func TestRollingSupabaseAPI(t *testing.T) {
 		if next.diagnostics {
 			count += 3
 		}
+		if next.deployment {
+			count++
+		}
 		if len(list.Tools) != count {
 			t.Fatal(len(list.Tools), count)
 		}
 		for _, tool := range list.Tools {
-			if tool.Name == "execute_sql" {
+			if tool.Name == "execute_sql" || tool.Name == "deploy_edge_function" {
 				t.Fatal("write enabled")
 			}
 		}

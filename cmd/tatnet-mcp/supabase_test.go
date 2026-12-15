@@ -67,7 +67,7 @@ func TestSupabaseOAuthMetadataAndAudienceSeparation(t *testing.T) {
 
 func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 	hydra := newFakeHydra(t)
-	var sqlCalls atomic.Int32
+	var sqlCalls, deployCalls atomic.Int32
 	var catalogSQL atomic.Value
 	var deny, sqlError atomic.Bool
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +91,24 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/supabase/" + databaseID + "/functions/example/deploy":
+			deployCalls.Add(1)
+			var body map[string]any
+			if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil || body["entrypoint_path"] != "index.ts" || body["replace"] != false {
+				t.Error("wrong deployment request")
+			}
+			if deployCalls.Load() > 1 {
+				w.WriteHeader(503)
+				return
+			}
+			io.WriteString(w, `{"build_id":"`+databaseID+`","slug":"example","status":"queued"}`)
+			return
+		case "/supabase/" + databaseID + "/functions/example/builds/" + databaseID:
+			if r.Method != "GET" {
+				t.Error("wrong build request")
+			}
+			io.WriteString(w, `{"build_id":"`+databaseID+`","slug":"example","status":"success"}`)
+			return
 		case "/supabase/" + databaseID + "/functions":
 			if r.Method != "GET" || r.URL.Query().Get("limit") != "50" {
 				t.Error("wrong list request")
@@ -166,16 +184,30 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
 		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
 	}
-	if len(list.Tools) != 12+len(catalog) {
+	if len(list.Tools) != 14+len(catalog) {
 		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
-		if tool.Name != "execute_sql" && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
+		if tool.Name != "execute_sql" && tool.Name != "deploy_edge_function" && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
 			t.Fatal("missing read-only hint", tool.Name)
 		}
-		if tool.Name == "execute_sql" && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.IdempotentHint) {
+		if (tool.Name == "execute_sql" || tool.Name == "deploy_edge_function") && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.IdempotentHint) {
 			t.Fatal("unsafe SQL annotations")
 		}
+	}
+	deployArgs := map[string]any{"database_id": databaseID, "slug": "example", "files": map[string]string{"index.ts": "demo"}}
+	if out, msg, bad := call(t, s, "deploy_edge_function", deployArgs); bad || out["status"] != "queued" {
+		t.Fatal(out, msg)
+	}
+	if out, msg, bad := call(t, s, "get_edge_function_build", map[string]any{"database_id": databaseID, "slug": "example", "build_id": databaseID}); bad || out["status"] != "success" {
+		t.Fatal(out, msg)
+	}
+	if _, msg, bad := call(t, s, "deploy_edge_function", deployArgs); !bad || !strings.Contains(msg, "do not automatically retry") || deployCalls.Load() != 2 {
+		t.Fatal(msg)
+	}
+	deployArgs["files"] = map[string]string{"index.ts": "ok", "../outside": "invalid"}
+	if _, _, bad := call(t, s, "deploy_edge_function", deployArgs); !bad || deployCalls.Load() != 2 {
+		t.Fatal("path validation failed")
 	}
 	for name, want := range map[string]string{"list_edge_functions": "count", "get_edge_function": "index.ts", "query_logs": "WARNING", "get_project": "https://example.test", "get_project_url": "https://example.test", "get_publishable_keys": "sb_publishable_example", "generate_typescript_types": "number", "search_docs": "Studio"} {
 		args := map[string]any{"database_id": databaseID}
@@ -312,7 +344,7 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 	}
 	defer session.Close()
 	list, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(list.Tools) != 19 {
+	if err != nil || len(list.Tools) != 20 {
 		t.Fatal(list, err)
 	}
 	for _, tool := range list.Tools {

@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type supabaseAPI struct{ project, diagnostics bool }
+type supabaseAPI struct{ project, diagnostics, deployment bool }
 
 func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 	var doc struct {
@@ -38,10 +38,21 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 	if !has("/query", "post") {
 		return supabaseAPI{}, fmt.Errorf("missing Supabase query route")
 	}
-	return supabaseAPI{project: has("", "get") && has("/publishable-keys", "get"), diagnostics: has("/functions", "get") && has("/functions/{slug}", "get") && has("/logs", "post")}, nil
+	return supabaseAPI{
+		project:     has("", "get") && has("/publishable-keys", "get"),
+		diagnostics: has("/functions", "get") && has("/functions/{slug}", "get") && has("/logs", "post"),
+		deployment:  has("/functions/{slug}/deploy", "post") && has("/functions/{slug}/builds/{build_id}", "get"),
+	}, nil
 }
 
-func (t *Tools) updateSupabase(s *mcp.Server, old, next supabaseAPI) {
+func (t *Tools) updateSupabase(s *mcp.Server, old, next supabaseAPI, allowWrite bool) {
+	if old.deployment != next.deployment {
+		if next.deployment {
+			t.registerEdgeDeployment(s, allowWrite)
+		} else {
+			s.RemoveTools("deploy_edge_function", "get_edge_function_build")
+		}
+	}
 	if old.project != next.project {
 		if next.project {
 			t.registerProject(s)
@@ -60,10 +71,12 @@ func (t *Tools) updateSupabase(s *mcp.Server, old, next supabaseAPI) {
 
 // WatchSupabaseAPI only switches predefined tool groups. The public contract
 // never supplies a tool definition, a target URL or authorization.
-func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, servers ...*mcp.Server) {
-	for _, s := range servers {
-		t.updateSupabase(s, supabaseAPI{true, true}, supabaseAPI{})
+func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, reader *mcp.Server) {
+	update := func(old, next supabaseAPI) {
+		t.updateSupabase(server, old, next, true)
+		t.updateSupabase(reader, old, next, false)
 	}
+	update(supabaseAPI{true, true, true}, supabaseAPI{})
 	go func() {
 		var current supabaseAPI
 		ticker := time.NewTicker(2 * time.Minute)
@@ -75,11 +88,9 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, servers 
 					log.Warn("Cannot refresh Supabase API capabilities", "err", err)
 				}
 			} else if current != next {
-				for _, s := range servers {
-					t.updateSupabase(s, current, next)
-				}
+				update(current, next)
 				current = next
-				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics)
+				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment)
 			}
 			select {
 			case <-ctx.Done():
