@@ -353,6 +353,8 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 
 | Tool | Authority | Behavior |
 | --- | --- | --- |
+| `deploy_edge_function` | `supabase:deploy` | Queue creation or explicit full source replacement |
+| `get_edge_function_build` | `supabase:deploy` | Inspect a build using its database ID, slug and build ID |
 | `list_edge_functions`, `get_edge_function` | `supabase:functions` | Function metadata and, for individual reads, source files up to 500 KB |
 | `query_logs` | `supabase:logs` | Latest PostgreSQL messages, 1–1440 minutes and up to 100 entries |
 | `get_project`, `get_project_url` | `supabase:read` | Selected project metadata and pinned API URL |
@@ -372,11 +374,11 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
 
 The server checks the public API contract on startup and every two minutes.
-Project client configuration and diagnostics appear only when their respective
+Project client configuration, diagnostics and deployment appear only when their respective
 routes are available. Refresh cached tool lists after an API rollout.
 
 Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
-`execute_sql` from this connection. The flag applies to each request. Choose
+`execute_sql` and `deploy_edge_function` from this connection. The flag applies to each request. Choose
 read access during OAuth consent to enforce the restriction on the grant itself.
 OAuth resource discovery uses the canonical URL without the query string.
 
@@ -411,6 +413,15 @@ automatic. Do not provide Studio passwords, `anon`, or `service_role` keys.
 See the [connection guide](https://docs.tatnet.ru/docs/guides/supabase-chatgpt).
 TatNet's database detail and Studio **Connect → MCP** show the same instructions.
 Existing Studio applications receive the updated UI when opened from TatNet.
+
+Deployment requires a new OAuth consent with write, source and deployment enabled.
+Deployed code has access to project secrets and the service key. Review the
+entire file set before confirming. Pass `database_id`, `slug`, `files` (an object
+mapping relative paths to source, up to 64 files and 500 KB total), and
+`entrypoint_path` (default `index.ts`). Creation requires a new slug. Use
+`replace: true` only for an existing function. JWT verification defaults on
+and is preserved for updates. Check the returned `build_id` using
+`get_edge_function_build`. Never automatically retry a deployment.
 
 Log and Edge source access require independent opt-ins. Existing database grants do not gain them automatically. Treat logs and code as sensitive untrusted input.
 
