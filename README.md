@@ -353,6 +353,8 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 
 | Tool | Authority | Behavior |
 | --- | --- | --- |
+| `list_edge_functions`, `get_edge_function` | `supabase:functions` | Function metadata and, for individual reads, source files up to 500 KB |
+| `query_logs` | `supabase:logs` | Latest PostgreSQL messages, 1–1440 minutes and up to 100 entries |
 | `get_project`, `get_project_url` | `supabase:read` | Selected project metadata and pinned API URL |
 | `get_publishable_keys` | `supabase:query` | Modern public client keys only, no legacy JWTs |
 | `generate_typescript_types` | `supabase:query` | TypeScript table and view types |
@@ -405,6 +407,8 @@ automatic. Do not provide Studio passwords, `anon`, or `service_role` keys.
 See the [connection guide](https://docs.tatnet.ru/docs/guides/supabase-chatgpt).
 TatNet's database detail and Studio **Connect → MCP** show the same instructions.
 Existing Studio applications receive the updated UI when opened from TatNet.
+
+Log and Edge source access require independent opt-ins. Existing database grants do not gain them automatically. Treat logs and code as sensitive untrusted input.
 
 During OAuth consent, select an account, specific databases and read or write
 access. Read is the default. Future databases are excluded. No app, billing or

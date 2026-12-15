@@ -90,6 +90,24 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			io.WriteString(w, `{"data":[{"id":"`+databaseID+`","name":"DB","status":"active","read_only":false}],"limit":50,"offset":0,"count":1}`)
 			return
 		}
+		switch r.URL.Path {
+		case "/supabase/" + databaseID + "/functions":
+			if r.Method != "GET" || r.URL.Query().Get("limit") != "50" {
+				t.Error("wrong list request")
+			}
+			io.WriteString(w, `{"data":[],"limit":50,"offset":0,"count":0}`)
+			return
+		case "/supabase/" + databaseID + "/functions/example":
+			io.WriteString(w, `{"name":"example","slug":"example","runtime":"deno","status":"active","files":{"index.ts":"ok"},"verify_jwt":true}`)
+			return
+		case "/supabase/" + databaseID + "/logs":
+			var window map[string]int
+			if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&window) != nil || window["minutes"] != 60 || window["limit"] != 50 {
+				t.Error("wrong log request")
+			}
+			io.WriteString(w, `[{"timestamp":1234,"severity":"WARNING","message":"example"}]`)
+			return
+		}
 		if r.URL.Path == "/supabase/"+databaseID {
 			io.WriteString(w, `{"id":"`+databaseID+`","url":"https://example.test","name":"project","status":"active","read_only":false,"dashboard_password":"hidden"}`)
 			return
@@ -148,7 +166,7 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
 		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
 	}
-	if len(list.Tools) != 9+len(catalog) {
+	if len(list.Tools) != 12+len(catalog) {
 		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
@@ -159,8 +177,11 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			t.Fatal("unsafe SQL annotations")
 		}
 	}
-	for name, want := range map[string]string{"get_project": "https://example.test", "get_project_url": "https://example.test", "get_publishable_keys": "sb_publishable_example", "generate_typescript_types": "number", "search_docs": "Studio"} {
+	for name, want := range map[string]string{"list_edge_functions": "count", "get_edge_function": "index.ts", "query_logs": "WARNING", "get_project": "https://example.test", "get_project_url": "https://example.test", "get_publishable_keys": "sb_publishable_example", "generate_typescript_types": "number", "search_docs": "Studio"} {
 		args := map[string]any{"database_id": databaseID}
+		if name == "get_edge_function" {
+			args["slug"] = "example"
+		}
 		if name == "search_docs" {
 			args = map[string]any{"query": "Auth"}
 		}
@@ -221,7 +242,17 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 	if !bad || (out["error"] == nil && !strings.Contains(text, "bad SQL")) {
 		t.Fatal("SQL error details must reach the model", out, text)
 	}
+	for name, args := range map[string]map[string]any{"get_edge_function": {"database_id": databaseID, "slug": "../x"}, "query_logs": {"database_id": databaseID, "minutes": 1441}} {
+		if _, _, bad := call(t, s, name, args); !bad {
+			t.Fatal(name)
+		}
+	}
 	deny.Store(true)
+	for _, name := range []string{"list_edge_functions", "query_logs"} {
+		if _, _, bad := call(t, s, name, map[string]any{"database_id": databaseID}); !bad {
+			t.Fatal("missing permission ignored", name)
+		}
+	}
 	if _, _, bad := call(t, s, "list_tables", map[string]any{"database_id": databaseID}); !bad {
 		t.Fatal("catalog ignored revoked grant")
 	}
@@ -281,7 +312,7 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 	}
 	defer session.Close()
 	list, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(list.Tools) != 16 {
+	if err != nil || len(list.Tools) != 19 {
 		t.Fatal(list, err)
 	}
 	for _, tool := range list.Tools {
