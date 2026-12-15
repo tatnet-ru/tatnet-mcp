@@ -354,8 +354,34 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | Tool | Authority | Behavior |
 | --- | --- | --- |
 | `list_databases` | `supabase:read` | Lists only policy-visible databases; no credentials |
+| `list_schemas` | `supabase:query` | Accessible non-system schemas |
+| `list_tables` | `supabase:query` | RLS flags and row estimates. Set `verbose` for JSON column and constraint details |
+| `list_functions` | `supabase:query` | PostgreSQL function signatures and security mode |
+| `list_policies` | `supabase:query` | RLS policies, roles and expressions |
+| `list_extensions` | `supabase:query` | Available extensions and installed versions |
+| `list_migrations` | `supabase:query` | Supabase CLI versions and names, newest first |
+| `list_storage_buckets` | `supabase:query` | Bucket metadata and upload restrictions |
+| `get_advisors` | `supabase:query` | Local checks for RLS and primary keys |
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
+
+The eight catalog tools use the same read-only API and result format as
+`query_database`. Pass `database_id` from `list_databases`. Pages start at
+`offset=0` with `limit=100` (maximum 1000). If `truncated` is true, check
+for clipped values and advance by the number of returned rows.
+Tables, functions, policies and advisors accept up to 32 exact `schemas`
+(default `["public"]`). For example, call `list_tables` with
+
+```json
+{"database_id":"1419b1ae-0aa4-436a-9769-c8fb13d9d770","schemas":["public"],"verbose":true}
+```
+
+For `get_advisors`, choose `type` **security** to review disabled RLS or RLS
+without policies, or **performance** to find ordinary non-partition tables
+without primary keys. These checks do not determine API exposure or cover
+all Supabase Cloud rules. Missing or inaccessible `storage.buckets` or
+`supabase_migrations.schema_migrations` returns the database error for the
+corresponding tool. Neither tool initializes tables.
 
 In ChatGPT on the web, open **Plugins → Add → Add custom MCP server**, enter the
 URL above, and choose **OAuth**. Discovery and dynamic client registration are
