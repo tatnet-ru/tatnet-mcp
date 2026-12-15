@@ -170,6 +170,7 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		OIDCJWKSURL: hydra.srv.URL + "/jwks", InternalSecret: internalSecret}, slog.New(slog.NewTextHandler(io.Discard, nil))))
 	defer srv.Close()
 	token := hydra.token(t, func(c jwt.MapClaims) { c["aud"] = []string{publicURL + "/supabase/mcp"} })
+	testScopedConnection(t, srv.URL, token)
 	s, err := databaseConnect(t, srv.URL, token)
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +357,7 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 	if err == nil {
 		t.Fatal("write tool available")
 	}
-	for _, q := range []string{"read_only=1", "read_only=true&read_only=false"} {
+	for _, q := range []string{"read_only=1", "read_only=true&read_only=false", "features=", "features=database,other", "features=database&features=docs", "features=docs,docs", "project_ref=bad", "project_ref=" + databaseID + "&project_ref=" + databaseID, "project_ref=" + databaseID + "&features=account"} {
 		resp, err := http.Get(srv.URL + "/supabase/mcp?" + q)
 		if err != nil {
 			t.Fatal(err)
@@ -364,6 +365,67 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != 400 {
 			t.Fatal(resp.Status)
+		}
+	}
+}
+
+func testScopedConnection(t *testing.T, base, token string) {
+	t.Helper()
+	ctx := context.Background()
+	connectScope := func(query string) *mcp.ClientSession {
+		c := mcp.NewClient(&mcp.Implementation{Name: "scope-test", Version: "0"}, nil)
+		session, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + "/supabase/mcp?" + query, HTTPClient: &http.Client{Transport: bearer{token}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { session.Close() })
+		return session
+	}
+	all := connectScope("project_ref=" + databaseID)
+	catalog, err := all.ListTools(ctx, nil)
+	if err != nil || len(catalog.Tools) != 19 {
+		t.Fatal("bound catalog", err, catalog)
+	}
+	for _, tool := range catalog.Tools {
+		raw, _ := json.Marshal(tool.InputSchema)
+		if strings.Contains(string(raw), "database_id") || toolGroup[tool.Name] == "account" {
+			t.Fatal(tool.Name, string(raw))
+		}
+	}
+	ro := connectScope("features=database%2Cdocs&read_only=true&project_ref=" + databaseID)
+	list, err := ro.ListTools(ctx, nil)
+	if err != nil || len(list.Tools) != 8 {
+		t.Fatal("filtered catalog", err, list)
+	}
+	for _, tool := range list.Tools {
+		if !tool.Annotations.ReadOnlyHint || (toolGroup[tool.Name] != "database" && tool.Name != "search_docs") {
+			t.Fatal(tool.Name)
+		}
+	}
+	for _, name := range []string{"list_databases", "query_logs", "execute_sql", "get_project", "list_storage_buckets"} {
+		if _, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{}}); err == nil {
+			t.Fatal("allowed", name)
+		}
+	}
+	dev := connectScope("project_ref=" + databaseID + "&features=development")
+	for _, key := range []string{"database_id", "DATABASE_ID"} {
+		if _, err := dev.CallTool(ctx, &mcp.CallToolParams{Name: "get_project_url", Arguments: map[string]any{key: "2419b1ae-0aa4-436a-9769-c8fb13d9d770"}}); err == nil {
+			t.Fatal("accepted override", key)
+		}
+	}
+	result, err := dev.CallTool(ctx, &mcp.CallToolParams{Name: "get_project_url", Arguments: map[string]any{}})
+	if err != nil || result.IsError {
+		t.Fatal("project binding", err, result)
+	}
+	regular := connectScope("features=development")
+	normal, err := regular.ListTools(ctx, nil)
+	if err != nil || len(normal.Tools) != 3 {
+		t.Fatal("development catalog", err)
+	}
+	for _, tool := range normal.Tools {
+		raw, _ := json.Marshal(tool.InputSchema)
+		if !strings.Contains(string(raw), "database_id") {
+			t.Fatal("shared schema modified", tool.Name)
 		}
 	}
 }
