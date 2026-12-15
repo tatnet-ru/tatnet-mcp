@@ -24,10 +24,15 @@ var mcpResources = []mcpResource{
 	{path: "/supabase/mcp", name: "TatNet Supabase", implementation: "tatnet-supabase", instructions: tools.SupabaseInstructions, register: (*tools.Tools).RegisterSupabase},
 }
 
-func mountMCPResource(mux *http.ServeMux, cfg config.Config, log *slog.Logger, resource mcpResource, server *mcp.Server, verify auth.TokenVerifier) {
+func mountMCPResource(mux *http.ServeMux, cfg config.Config, log *slog.Logger, resource mcpResource, server, reader *mcp.Server, verify auth.TokenVerifier) {
 	// The platform's loopback proxy needs SDK localhost protection disabled.
 	// Public Host checks remain mandatory for every resource and metadata route.
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		if reader != nil && r.URL.Query().Get("read_only") == "true" {
+			return reader
+		}
+		return server
+	},
 		&mcp.StreamableHTTPOptions{Stateless: true, Logger: log, DisableLocalhostProtection: true})
 	metadataPath := "/.well-known/oauth-protected-resource" + resource.path
 	byHost := map[string]http.Handler{}
@@ -49,6 +54,13 @@ func mountMCPResource(mux *http.ServeMux, cfg config.Config, log *slog.Logger, r
 		byHost[host] = auth.RequireBearerToken(verify, opts)(handler)
 	}
 	mux.HandleFunc(resource.path, func(w http.ResponseWriter, r *http.Request) {
+		if reader != nil {
+			q, err := url.ParseQuery(r.URL.RawQuery)
+			if values, exists := q["read_only"]; err != nil || (exists && (len(values) != 1 || (values[0] != "true" && values[0] != "false"))) {
+				http.Error(w, "read_only must be true or false", http.StatusBadRequest)
+				return
+			}
+		}
 		h, ok := byHost[strings.ToLower(r.Host)]
 		if !ok {
 			http.Error(w, "unknown host", http.StatusMisdirectedRequest)

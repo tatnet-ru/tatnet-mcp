@@ -68,6 +68,7 @@ func TestSupabaseOAuthMetadataAndAudienceSeparation(t *testing.T) {
 func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 	hydra := newFakeHydra(t)
 	var sqlCalls atomic.Int32
+	var catalogSQL atomic.Value
 	var deny, sqlError atomic.Bool
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" || r.Header.Get("X-TatNet-Grant") != liveGrant || r.Header.Get("X-TatNet-Internal-Secret") != internalSecret {
@@ -89,6 +90,14 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			io.WriteString(w, `{"data":[{"id":"`+databaseID+`","name":"DB","status":"active","read_only":false}],"limit":50,"offset":0,"count":1}`)
 			return
 		}
+		if r.URL.Path == "/supabase/"+databaseID {
+			io.WriteString(w, `{"id":"`+databaseID+`","url":"https://example.test","name":"project","status":"active","read_only":false,"dashboard_password":"hidden"}`)
+			return
+		}
+		if r.URL.Path == "/supabase/"+databaseID+"/publishable-keys" {
+			io.WriteString(w, `{"keys":["sb_publishable_example"]}`)
+			return
+		}
 		if r.URL.Path == "/supabase/"+databaseID+"/sql" {
 			sqlCalls.Add(1)
 		}
@@ -106,7 +115,16 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		}
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
-		if body["max_rows"] != float64(7) || body["timeout_ms"] != float64(1000) {
+		if body["timeout_ms"] == float64(30000) {
+			if body["max_rows"] == float64(1000) && strings.Contains(body["sql"].(string), "pg_catalog.pg_type") {
+				io.WriteString(w, `{"ok":true,"results":[{"rows":[["public","tasks","r","id","int8","f","f","t","t"]]}]}`)
+				return
+			}
+			catalogSQL.Store(body["sql"])
+			if body["max_rows"] != float64(12) || r.Method != "POST" {
+				t.Error("catalog request", body)
+			}
+		} else if body["max_rows"] != float64(7) || body["timeout_ms"] != float64(1000) {
 			t.Error("limits not forwarded", body)
 		}
 		io.WriteString(w, `{"ok":true,"results":[{"command_tag":"SELECT 1","rows_affected":1,"columns":["value"],"rows":[["untrusted data"]]}]}`)
@@ -125,13 +143,65 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Tools) != 3 {
-		t.Fatalf("expected only 3 database tools: %v", list.Tools)
+	catalog := map[string]string{
+		"list_schemas": "pg_namespace", "list_tables": "column_details", "list_functions": "pg_proc",
+		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
+		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
+	}
+	if len(list.Tools) != 9+len(catalog) {
+		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
+		if tool.Name != "execute_sql" && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
+			t.Fatal("missing read-only hint", tool.Name)
+		}
 		if tool.Name == "execute_sql" && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.IdempotentHint) {
 			t.Fatal("unsafe SQL annotations")
 		}
+	}
+	for name, want := range map[string]string{"get_project": "https://example.test", "get_project_url": "https://example.test", "get_publishable_keys": "sb_publishable_example", "generate_typescript_types": "number", "search_docs": "Studio"} {
+		args := map[string]any{"database_id": databaseID}
+		if name == "search_docs" {
+			args = map[string]any{"query": "Auth"}
+		}
+		out, msg, bad := call(t, s, name, args)
+		data, _ := json.Marshal(out)
+		if bad || !strings.Contains(string(data), want) || strings.Contains(string(data), "hidden") {
+			t.Fatal(name, out, msg)
+		}
+	}
+	for name, fragment := range catalog {
+		params := map[string]any{"database_id": databaseID, "offset": 4, "limit": 12}
+		if name == "list_tables" {
+			params["verbose"] = true
+			params["schemas"] = []string{"x'); DROP TABLE t;--"}
+		}
+		if name == "get_advisors" {
+			params["type"] = "security"
+		}
+		catalogSQL.Store("")
+		out, msg, bad := call(t, s, name, params)
+		q := catalogSQL.Load().(string)
+		if bad || out["ok"] != true || !strings.Contains(q, fragment) || !strings.HasSuffix(q, " LIMIT 13 OFFSET 4") || strings.Contains(q, "DROP") {
+			t.Fatal(name, msg, q)
+		}
+		if name == "list_functions" && !strings.Contains(q, "7075626c6963") {
+			t.Fatal("missing default schema", q)
+		}
+	}
+	catalogSQL.Store("")
+	for _, params := range []map[string]any{
+		{"database_id": databaseID, "schemas": []string{""}}, {"database_id": "../bad"}, {"database_id": databaseID, "offset": -1}, {"database_id": databaseID, "limit": 1001},
+	} {
+		if _, _, bad := call(t, s, "list_tables", params); !bad {
+			t.Fatal("accepted invalid input", params)
+		}
+	}
+	if _, _, bad := call(t, s, "get_advisors", map[string]any{"database_id": databaseID, "type": "unknown"}); !bad || catalogSQL.Load() != "" {
+		t.Fatal("invalid catalog input reached API")
+	}
+	if _, _, bad := call(t, s, "list_projects", map[string]any{}); bad {
+		t.Fatal("list_projects failed")
 	}
 	out, _, bad := call(t, s, "list_databases", map[string]any{})
 	if bad || len(out["data"].([]any)) != 1 {
@@ -152,6 +222,9 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		t.Fatal("SQL error details must reach the model", out, text)
 	}
 	deny.Store(true)
+	if _, _, bad := call(t, s, "list_tables", map[string]any{"database_id": databaseID}); !bad {
+		t.Fatal("catalog ignored revoked grant")
+	}
 	_, _, bad = call(t, s, "query_database", args)
 	if !bad {
 		t.Fatal("API authorization denial was ignored after authentication cache")
@@ -194,6 +267,40 @@ func TestMCPResourceRegistry(t *testing.T) {
 					t.Fatal("unknown host accepted", path, rec.Code)
 				}
 			}
+		}
+	}
+}
+
+func TestSupabaseReadOnlyURL(t *testing.T) {
+	_, hydra, srv := setupOAuth(t)
+	token := hydra.token(t, func(c jwt.MapClaims) { c["aud"] = []string{publicURL + "/supabase/mcp"} })
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL + "/supabase/mcp?read_only=true", HTTPClient: &http.Client{Transport: bearer{token}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	list, err := session.ListTools(context.Background(), nil)
+	if err != nil || len(list.Tools) != 16 {
+		t.Fatal(list, err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == "execute_sql" || !tool.Annotations.ReadOnlyHint {
+			t.Fatal(tool.Name)
+		}
+	}
+	_, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "execute_sql", Arguments: map[string]any{"database_id": databaseID, "sql": "SELECT 1"}})
+	if err == nil {
+		t.Fatal("write tool available")
+	}
+	for _, q := range []string{"read_only=1", "read_only=true&read_only=false"} {
+		resp, err := http.Get(srv.URL + "/supabase/mcp?" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 400 {
+			t.Fatal(resp.Status)
 		}
 	}
 }
