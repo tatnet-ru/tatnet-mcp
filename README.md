@@ -382,6 +382,18 @@ Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
 read access during OAuth consent to enforce the restriction on the grant itself.
 OAuth resource discovery uses the canonical URL without the query string.
 
+To bind one database, set `project_ref` to its TatNet database UUID. The server
+omits account tools, supplies the UUID and rejects explicit `database_id` arguments.
+Use `features=database,debugging` to select groups. Supported groups are
+`account`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
+Omit `features` for all available groups. Filters apply to both listing and calling
+tools on each request. They do not narrow the underlying token. Select only the
+intended database during OAuth consent. Example (replace the sample UUID):
+
+```text
+https://mcp.tatnet.cloud/supabase/mcp?project_ref=1419b1ae-0aa4-436a-9769-c8fb13d9d770&features=database,debugging&read_only=true
+```
+
 `generate_typescript_types` takes `database_id` and optional `schemas`. It
 returns table Row, Insert and Update types and view rows. Unknown column types
 map to `unknown`. RPCs, enum definitions and relationships are omitted.

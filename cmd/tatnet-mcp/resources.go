@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -25,6 +26,10 @@ var mcpResources = []mcpResource{
 }
 
 func mountMCPResource(mux *http.ServeMux, cfg config.Config, log *slog.Logger, resource mcpResource, server, reader *mcp.Server, verify auth.TokenVerifier) {
+	if reader != nil {
+		server.AddReceivingMiddleware(scopeSupabase)
+		reader.AddReceivingMiddleware(scopeSupabase)
+	}
 	// The platform's loopback proxy needs SDK localhost protection disabled.
 	// Public Host checks remain mandatory for every resource and metadata route.
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -59,6 +64,14 @@ func mountMCPResource(mux *http.ServeMux, cfg config.Config, log *slog.Logger, r
 			if values, exists := q["read_only"]; err != nil || (exists && (len(values) != 1 || (values[0] != "true" && values[0] != "false"))) {
 				http.Error(w, "read_only must be true or false", http.StatusBadRequest)
 				return
+			}
+			scope, err := parseScope(q)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if scope.project != "" || scope.groups != nil {
+				r = r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope))
 			}
 		}
 		h, ok := byHost[strings.ToLower(r.Host)]
