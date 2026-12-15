@@ -14,6 +14,7 @@ import (
 
 const SupabaseInstructions = `Manage only the user's selected TatNet Supabase databases.
 Use list_databases to find database_id. Inspect structure with list_schemas, list_tables (verbose for columns and constraints), list_functions, list_policies and list_extensions. Use list_migrations for Supabase CLI history, list_storage_buckets for bucket metadata and get_advisors for selected local checks.
+Use get_project_url and get_publishable_keys for client configuration, generate_typescript_types for table types, and search_docs for TatNet guidance.
 query_database executes one statement in a PostgreSQL-enforced read-only transaction.
 execute_sql can change schema or delete data as the constrained database owner. It requires a separate write grant. Explain destructive SQL and obtain the user's confirmation before calling it.
 Never retry execute_sql automatically: a timeout may mean the SQL already committed. Inspect the current state with query_database first.
@@ -65,18 +66,20 @@ type SQLOut struct {
 
 // RegisterSupabase exposes only database tools on the dedicated OAuth resource.
 func (t *Tools) RegisterSupabase(s *mcp.Server) {
-	add(s, &mcp.Tool{Name: "list_databases", Description: "List accessible managed Supabase databases, without credentials.", Annotations: readOnly("List databases")},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in DatabasesIn) (*mcp.CallToolResult, DatabasesOut, error) {
-			var out DatabasesOut
-			if in.Limit == 0 {
-				in.Limit = 50
-			}
-			if in.Offset < 0 || in.Limit < 1 || in.Limit > 200 {
-				return nil, out, fmt.Errorf("invalid pagination")
-			}
-			err := t.databaseRequest(ctx, "GET", fmt.Sprintf("/supabase?offset=%d&limit=%d", in.Offset, in.Limit), nil, &out)
-			return nil, out, err
-		})
+	for _, name := range []string{"list_databases", "list_projects"} {
+		add(s, &mcp.Tool{Name: name, Description: "List accessible managed Supabase databases, without credentials.", Annotations: readOnly("List databases")},
+			func(ctx context.Context, _ *mcp.CallToolRequest, in DatabasesIn) (*mcp.CallToolResult, DatabasesOut, error) {
+				var out DatabasesOut
+				if in.Limit == 0 {
+					in.Limit = 50
+				}
+				if in.Offset < 0 || in.Limit < 1 || in.Limit > 200 {
+					return nil, out, fmt.Errorf("invalid pagination")
+				}
+				err := t.databaseRequest(ctx, "GET", fmt.Sprintf("/supabase?offset=%d&limit=%d", in.Offset, in.Limit), nil, &out)
+				return nil, out, err
+			})
+	}
 	for _, write := range []bool{false, true} {
 		name, desc, annotations := "query_database", "Read data using ONE SQL statement in a read-only transaction.", readOnly("Query database")
 		if write {
@@ -89,6 +92,7 @@ func (t *Tools) RegisterSupabase(s *mcp.Server) {
 			})
 	}
 	t.registerCatalog(s)
+	t.registerProject(s)
 }
 
 func (t *Tools) runSQL(ctx context.Context, in SQLIn, write bool) (*mcp.CallToolResult, SQLOut, error) {

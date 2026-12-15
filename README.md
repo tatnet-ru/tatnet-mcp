@@ -353,7 +353,11 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 
 | Tool | Authority | Behavior |
 | --- | --- | --- |
-| `list_databases` | `supabase:read` | Lists only policy-visible databases; no credentials |
+| `get_project`, `get_project_url` | `supabase:read` | Selected project metadata and pinned API URL |
+| `get_publishable_keys` | `supabase:query` | Modern public client keys only, no legacy JWTs |
+| `generate_typescript_types` | `supabase:query` | TypeScript table and view types |
+| `search_docs` | Authenticated connection | Keyword search of bundled TatNet guides, no database access |
+| `list_databases`, `list_projects` | `supabase:read` | Lists only policy-visible databases; no credentials |
 | `list_schemas` | `supabase:query` | Accessible non-system schemas |
 | `list_tables` | `supabase:query` | RLS flags and row estimates. Set `verbose` for JSON column and constraint details |
 | `list_functions` | `supabase:query` | PostgreSQL function signatures and security mode |
@@ -364,6 +368,18 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `get_advisors` | `supabase:query` | Local checks for RLS and primary keys |
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
+
+Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
+`execute_sql` from this connection. The flag applies to each request. Choose
+read access during OAuth consent to enforce the restriction on the grant itself.
+OAuth resource discovery uses the canonical URL without the query string.
+
+`generate_typescript_types` takes `database_id` and optional `schemas`. It
+returns table Row, Insert and Update types and view rows. Unknown column types
+map to `unknown`. RPCs, enum definitions and relationships are omitted.
+Truncated catalogs (including more than 1000 columns) fail explicitly.
+`search_docs` accepts a `query` and searches a local selection of topics,
+including RLS, Storage and Auth. It does not send queries to Supabase Cloud.
 
 The eight catalog tools use the same read-only API and result format as
 `query_database`. Pass `database_id` from `list_databases`. Pages start at
