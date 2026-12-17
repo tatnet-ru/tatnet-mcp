@@ -25,7 +25,35 @@ type PgClusterIn struct {
 	ClusterID string `json:"cluster_id" jsonschema:"managed PostgreSQL cluster UUID"`
 }
 
+type PgAppsAccessIn struct {
+	ProjectID string `json:"project_id"`
+	ClusterID string `json:"cluster_id"`
+	Enabled   bool   `json:"enabled"`
+}
+
 func (t *Tools) registerPostgres(s *mcp.Server) {
+	add(s, &mcp.Tool{Name: "set_postgres_apps_access", Description: "Allow or deny applications and jobs in this PostgreSQL cluster's VPC. Requires explicit consent. Changes apply asynchronously.", Annotations: &mcp.ToolAnnotations{Title: "Set PostgreSQL Apps access", DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in PgAppsAccessIn) (*mcp.CallToolResult, PgClusterOut, error) {
+			var out PgClusterOut
+			project, err := uuid.Parse(in.ProjectID)
+			if err != nil {
+				return nil, out, err
+			}
+			cluster, err := uuid.Parse(in.ClusterID)
+			if err != nil {
+				return nil, out, err
+			}
+			c, err := t.client(ctx)
+			if err != nil {
+				return nil, out, err
+			}
+			r, err := c.PostgresUpdateAppsAccessWithResponse(ctx, project.String(), cluster.String(), tatnet.UpdatePgAppsAccessRequest{Enabled: in.Enabled})
+			if err := check("set PostgreSQL Apps access", r, err); err != nil {
+				return nil, out, err
+			}
+			err = json.Unmarshal(r.Body, &out.Cluster)
+			return nil, out, err
+		})
 	add(s, &mcp.Tool{Name: "get_postgres_cluster", Description: "Inspect a managed PostgreSQL cluster, its read endpoint, replica nodes, lag and pending changes. Use this to verify readiness after setting read replicas.", Annotations: readOnly("PostgreSQL cluster")},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in PgClusterIn) (*mcp.CallToolResult, PgClusterOut, error) {
 			var out PgClusterOut

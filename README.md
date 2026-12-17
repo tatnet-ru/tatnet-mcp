@@ -525,3 +525,4 @@ All authorization, validation and audit decisions remain in the API.
   Supply owner for database creation or ownership changes, database for public schema profiles.
   Confirm the exact target for changes and deletions. Password results are sensitive and shown once.
   A pending operation has not been applied yet. Check the catalog before retrying.
+Use `set_postgres_apps_access` with project_id, cluster_id and explicit enabled to manage Apps access within a VPC.
