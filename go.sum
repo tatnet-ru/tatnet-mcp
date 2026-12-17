@@ -22,8 +22,8 @@ github.com/klauspost/compress v1.20.2 h1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//
 github.com/klauspost/compress v1.20.2/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
-github.com/modelcontextprotocol/go-sdk v1.8.0 h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=
-github.com/modelcontextprotocol/go-sdk v1.8.0/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
+github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=
+github.com/modelcontextprotocol/go-sdk v1.9.1/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/oapi-codegen/nullable v1.1.0 h1:eAh8JVc5430VtYVnq00Hrbpag9PFRGWLjxR1/3KntMs=
@@ -49,10 +49,6 @@ github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+
 github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
-github.com/tatnet-ru/tatnet-go v0.0.0-20261217064338-69cc72a8dc1d h1:SaE8HkJSYahN6VoOhxQrvLT5CwJFlPdFp990ULEbAtE=
-github.com/tatnet-ru/tatnet-go v0.0.0-20261217064338-69cc72a8dc1d/go.mod h1:QqNxU+gpX+rdJXuYpjDj6uAwkZYWAlyANZ5nufFm1/s=
-github.com/tatnet-ru/tatnet-go v0.21.0 h1:wkmCn3gEOBkYhZevff9b1Td3lz2+CZuU7ZpdNSIWMM8=
-github.com/tatnet-ru/tatnet-go v0.21.0/go.mod h1:QqNxU+gpX+rdJXuYpjDj6uAwkZYWAlyANZ5nufFm1/s=
 github.com/tatnet-ru/tatnet-go v0.21.1-0.20261217064338-69cc72a8dc1d h1:w4grfwHD7u7uqzTKH5UcZ0HTKfRs7boYhHeJAu3L2c8=
 github.com/tatnet-ru/tatnet-go v0.21.1-0.20261217064338-69cc72a8dc1d/go.mod h1:QqNxU+gpX+rdJXuYpjDj6uAwkZYWAlyANZ5nufFm1/s=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=
