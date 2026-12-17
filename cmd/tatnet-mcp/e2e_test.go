@@ -105,6 +105,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var input map[string]string
 		json.NewDecoder(r.Body).Decode(&input)
 		js(202, input)
+	case strings.HasSuffix(r.URL.Path, "/pg-clusters/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/apps-access") && r.Method == "PUT":
+		var body map[string]bool
+		json.NewDecoder(r.Body).Decode(&body)
+		js(200, map[string]any{"apps_access": body["enabled"]})
 	case strings.HasSuffix(r.URL.Path, "/pg-clusters/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/read-replicas") && r.Method == "PUT":
 		var body struct {
 			Count int `json:"read_replica_count"`
@@ -367,7 +371,7 @@ func TestToolsHaveAnnotations(t *testing.T) {
 		"kafka_health": "ro", "kafka_history": "ro", "kafka_monitoring_config": "add",
 		"kafka_canary_node_power": "destroy", "kafka_regions": "ro", "kafka_list_clusters": "ro", "kafka_get_cluster": "ro",
 		"kafka_create_cluster": "add", "kafka_resume_cluster": "add", "kafka_update_allowlist": "destroy", "kafka_delete_cluster": "destroy",
-		"set_postgres_read_replicas": "destroy", "get_postgres_cluster": "ro",
+		"set_postgres_apps_access": "destroy", "set_postgres_read_replicas": "destroy", "get_postgres_cluster": "ro",
 		"list_volumes": "ro", "attach_app_volume": "add", "detach_app_volume": "destroy",
 
 		"create_valkey_cluster": "add", "get_valkey_cluster": "ro", "update_valkey_tls_mode": "destroy",
@@ -881,6 +885,12 @@ func TestPostgresReplicasUseCommonAPIAndReportPending(t *testing.T) {
 	cluster := out["cluster"].(map[string]any)
 	if cluster["read_port"] != float64(5433) || cluster["read_replicas_pending"] != true {
 		t.Fatalf("missing readiness fields: %v", cluster)
+	}
+	for _, enabled := range []bool{true, false} {
+		result, msg, failed := call(t, session, "set_postgres_apps_access", map[string]any{"project_id": args["project_id"], "cluster_id": args["cluster_id"], "enabled": enabled})
+		if failed || result["cluster"].(map[string]any)["apps_access"] != enabled {
+			t.Fatal(msg)
+		}
 	}
 	if api.lastPGCount != 2 {
 		t.Fatal("desired count not sent")
