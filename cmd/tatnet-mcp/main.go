@@ -114,7 +114,11 @@ func routes(lifetime context.Context, cfg config.Config, log *slog.Logger) http.
 				audiences = append(audiences, pub+resource.path)
 			}
 		}
-		mux.Handle("/oauth/register", dcr.Handler(cfg.OIDCIssuer+"/oauth2/register", audiences, nil))
+		endpoint := cfg.RegistrationURL
+		if endpoint == "" {
+			endpoint = cfg.OIDCIssuer + "/oauth2/register"
+		}
+		mux.Handle("/oauth/register", dcr.Handler(endpoint, audiences, &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.Handle("GET /metrics", metrics.Handler(cfg.MetricsToken))
