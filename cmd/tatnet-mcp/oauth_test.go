@@ -78,12 +78,15 @@ func (h *fakeHydra) token(t *testing.T, mut func(jwt.MapClaims)) string {
 
 func setupOAuth(t *testing.T) (*fakeAPI, *fakeHydra, *httptest.Server) {
 	t.Helper()
+	return setupMode(t, false)
+}
+func setupMode(t *testing.T, strict bool) (*fakeAPI, *fakeHydra, *httptest.Server) {
 	api := newFakeAPI()
 	apiSrv := httptest.NewServer(api)
 	t.Cleanup(apiSrv.Close)
 	hydra := newFakeHydra(t)
 	h := Routes(config.Config{
-		APIBaseURL: apiSrv.URL, PublicURL: publicURL,
+		RequireSSO: strict, APIBaseURL: apiSrv.URL, PublicURL: publicURL,
 		OIDCIssuer: hydra.srv.URL, OIDCJWKSURL: hydra.srv.URL + "/jwks", InternalSecret: internalSecret,
 		ExtraPublicURLs: []string{"https://mcp.old"},
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -277,5 +280,20 @@ func TestEachHostSpeaksForItself(t *testing.T) {
 	}
 	if code, _, _ := initializeAt(t, srv.URL, "evil.example", oldTok); code != http.StatusMisdirectedRequest {
 		t.Fatalf("unknown host must be refused, got %d", code)
+	}
+}
+
+func TestSSORejectsUnboundTokensAndRechecksCachedConnections(t *testing.T) {
+	api, h, s := setupMode(t, true)
+	if status, _, _ := initialize(t, s.URL, h.token(t, nil)); status != 401 {
+		t.Fatalf("unbound: %d", status)
+	}
+	tok := h.token(t, func(c jwt.MapClaims) { c["sub"] = liveGrant; c["session_version"] = "1234" })
+	if status, _, _ := initialize(t, s.URL, tok); status != 200 {
+		t.Fatalf("bound: %d", status)
+	}
+	api.grantRevoked.Store(true)
+	if status, _, _ := initialize(t, s.URL, tok); status != 401 {
+		t.Fatalf("revoked: %d", status)
 	}
 }

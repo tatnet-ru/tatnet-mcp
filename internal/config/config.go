@@ -9,6 +9,7 @@ import (
 )
 
 type Config struct {
+	RequireSSO bool
 	// Listen — адрес HTTP-сервера. Апп платформы слушает то, что ему дали.
 	Listen string
 	// APIBaseURL — публичный /v1. MCP ходит туда ровно как CLI и SDK: своей
@@ -43,7 +44,12 @@ func (c Config) Resource() string { return c.PublicURL + "/mcp" }
 func (c Config) PublicURLs() []string { return append([]string{c.PublicURL}, c.ExtraPublicURLs...) }
 
 func Load() (Config, error) {
+	mode := os.Getenv("MCP_REQUIRE_SSO")
+	if mode != "" && mode != "0" && mode != "1" {
+		return Config{}, fmt.Errorf("invalid MCP_REQUIRE_SSO")
+	}
 	c := Config{
+		RequireSSO:     mode == "1",
 		Listen:         listenAddr(),
 		APIBaseURL:     strings.TrimRight(env("API_BASE_URL", "https://api.tatnet.ru/v1"), "/"),
 		PublicURL:      strings.TrimRight(env("PUBLIC_URL", "https://mcp.tatnet.cloud"), "/"),

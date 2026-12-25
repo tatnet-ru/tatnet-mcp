@@ -71,7 +71,7 @@ func routes(lifetime context.Context, cfg config.Config, log *slog.Logger) http.
 
 	verifier := authn.NewVerifier(authn.Config{
 		APIBase: cfg.APIBaseURL, Issuer: cfg.OIDCIssuer, JWKSURL: cfg.OIDCJWKSURL,
-		Resources: resources(cfg), InternalSecret: cfg.InternalSecret,
+		Resources: resources(cfg), RequireSSO: cfg.RequireSSO, InternalSecret: cfg.InternalSecret,
 	}, &http.Client{Timeout: 10 * time.Second})
 	counted := func(ctx context.Context, token string, r *http.Request) (*auth.TokenInfo, error) {
 		ti, err := verifier.Verify(ctx, token, r)
