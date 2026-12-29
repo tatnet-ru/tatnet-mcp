@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.0
+
+- Add open_studio on the Supabase endpoint with explicit consent, readiness checks and a browser link without credentials.
+
 ## 1.10.0
 
 - Read Kafka ISR health and committed-offset consumer lag through scoped

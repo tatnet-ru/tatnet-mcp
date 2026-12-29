@@ -91,6 +91,16 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/supabase/" + databaseID + "/studio":
+			if r.Method != "POST" {
+				t.Error("unexpected Studio method")
+			}
+			if r.URL.Query().Get("check_only") == "true" {
+				io.WriteString(w, `{"status":"running","studio_url":"https://example.test","password":"hidden"}`)
+			} else {
+				io.WriteString(w, `{"status":"preparing","studio_url":null}`)
+			}
+			return
 		case "/supabase/" + databaseID + "/functions/example/deploy":
 			deployCalls.Add(1)
 			var body map[string]any
@@ -185,16 +195,30 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
 		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
 	}
-	if len(list.Tools) != 14+len(catalog) {
+	if len(list.Tools) != 15+len(catalog) {
 		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
+		if tool.Name == "open_studio" {
+			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
+				t.Fatal("incorrect Studio annotations")
+			}
+			continue
+		}
 		if tool.Name != "execute_sql" && tool.Name != "deploy_edge_function" && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
 			t.Fatal("missing read-only hint", tool.Name)
 		}
 		if (tool.Name == "execute_sql" || tool.Name == "deploy_edge_function") && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.IdempotentHint) {
 			t.Fatal("unsafe SQL annotations")
 		}
+	}
+	studioArgs := map[string]any{"database_id": databaseID}
+	if out, msg, bad := call(t, s, "open_studio", studioArgs); bad || out["status"] != "preparing" || len(out) != 1 {
+		t.Fatal(out, msg)
+	}
+	studioArgs["check_only"] = true
+	if out, msg, bad := call(t, s, "open_studio", studioArgs); bad || out["studio_url"] != "https://example.test" || len(out) != 2 || strings.Contains(msg, "hidden") {
+		t.Fatal(out, msg)
 	}
 	deployArgs := map[string]any{"database_id": databaseID, "slug": "example", "files": map[string]string{"index.ts": "demo"}}
 	if out, msg, bad := call(t, s, "deploy_edge_function", deployArgs); bad || out["status"] != "queued" {
@@ -383,7 +407,7 @@ func testScopedConnection(t *testing.T, base, token string) {
 	}
 	all := connectScope("project_ref=" + databaseID)
 	catalog, err := all.ListTools(ctx, nil)
-	if err != nil || len(catalog.Tools) != 19 {
+	if err != nil || len(catalog.Tools) != 20 {
 		t.Fatal("bound catalog", err, catalog)
 	}
 	for _, tool := range catalog.Tools {

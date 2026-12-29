@@ -17,6 +17,7 @@ func TestSupabaseCapabilities(t *testing.T) {
 		invalid bool
 	}{
 		{`{}`, supabaseAPI{}, true},
+		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/studio":{"post":{}}}`, supabaseAPI{studio: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/functions/{slug}/deploy":{"post":{}},"/supabase/{database_id}/functions/{slug}/builds/{build_id}":{"get":{}}}`, supabaseAPI{deployment: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}}}`, supabaseAPI{}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}":{"get":{}},"/supabase/{database_id}/publishable-keys":{"get":{}}}`, supabaseAPI{project: true}, false},
@@ -42,7 +43,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 	s := mcp.NewServer(impl, nil)
 	tools := New("http://example.test")
 	tools.RegisterSupabase(s)
-	s.RemoveTools("execute_sql", "deploy_edge_function")
+	s.RemoveTools("open_studio", "execute_sql", "deploy_edge_function")
 	a, b := mcp.NewInMemoryTransports()
 	server, err := s.Connect(ctx, a, nil)
 	if err != nil {
@@ -54,8 +55,8 @@ func TestRollingSupabaseAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	current := supabaseAPI{true, true, true}
-	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true}, {}} {
+	current := supabaseAPI{true, true, true, true}
+	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true, true}, {}} {
 		tools.updateSupabase(s, current, next, false)
 		current = next
 		list, err := c.ListTools(ctx, nil)
@@ -76,7 +77,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 			t.Fatal(len(list.Tools), count)
 		}
 		for _, tool := range list.Tools {
-			if tool.Name == "execute_sql" || tool.Name == "deploy_edge_function" {
+			if tool.Name == "open_studio" || tool.Name == "execute_sql" || tool.Name == "deploy_edge_function" {
 				t.Fatal("write enabled")
 			}
 		}
