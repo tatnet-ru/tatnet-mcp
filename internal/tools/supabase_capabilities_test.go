@@ -17,6 +17,8 @@ func TestSupabaseCapabilities(t *testing.T) {
 		invalid bool
 	}{
 		{`{}`, supabaseAPI{}, true},
+		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/feedback":{"post":{}}}`, supabaseAPI{}, false},
+		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/feedback":{"post":{}},"/supabase/feedback/delete":{"post":{}}}`, supabaseAPI{feedback: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/studio":{"post":{}}}`, supabaseAPI{studio: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}},"/supabase/{database_id}/functions/{slug}/deploy":{"post":{}},"/supabase/{database_id}/functions/{slug}/builds/{build_id}":{"get":{}}}`, supabaseAPI{deployment: true}, false},
 		{`{"/supabase/{database_id}/query":{"post":{}}}`, supabaseAPI{}, false},
@@ -43,7 +45,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 	s := mcp.NewServer(impl, nil)
 	tools := New("http://example.test")
 	tools.RegisterSupabase(s)
-	s.RemoveTools("create_notebook", "delete_notebook", "create_branch", "reset_branch", "merge_branch", "rebase_branch", "delete_branch", "open_studio", "execute_sql", "deploy_edge_function", "create_edge_function_secret", "apply_migration", "update_storage_config", "create_project", "confirm_cost", "pause_project", "restore_project")
+	s.RemoveTools("submit_feedback", "delete_feedback", "create_notebook", "delete_notebook", "create_branch", "reset_branch", "merge_branch", "rebase_branch", "delete_branch", "open_studio", "execute_sql", "deploy_edge_function", "create_edge_function_secret", "apply_migration", "update_storage_config", "create_project", "confirm_cost", "pause_project", "restore_project")
 	a, b := mcp.NewInMemoryTransports()
 	server, err := s.Connect(ctx, a, nil)
 	if err != nil {
@@ -55,8 +57,8 @@ func TestRollingSupabaseAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	current := supabaseAPI{true, true, true, true, true}
-	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true, true, true}, {}} {
+	current := supabaseAPI{true, true, true, true, true, true}
+	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true, true, true, true}, {}} {
 		tools.updateSupabase(s, current, next, false)
 		current = next
 		list, err := c.ListTools(ctx, nil)
