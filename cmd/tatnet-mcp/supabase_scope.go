@@ -20,6 +20,9 @@ type supabaseScope struct {
 }
 
 var toolGroup = map[string]string{
+	"list_branches": "branching", "create_branch": "branching", "merge_branch": "branching", "rebase_branch": "branching", "reset_branch": "branching", "delete_branch": "branching",
+	"list_notebooks": "notebooks", "get_notebook": "notebooks", "run_notebook": "notebooks", "create_notebook": "notebooks", "delete_notebook": "notebooks",
+
 	"list_organizations": "account", "get_organization": "account", "get_cost": "account", "confirm_cost": "account", "create_project": "account", "pause_project": "account", "restore_project": "account",
 	"apply_migration": "database", "get_issues": "debugging", "create_edge_function_secret": "functions",
 	"get_storage_config": "storage", "update_storage_config": "storage",
@@ -57,8 +60,8 @@ func parseScope(q url.Values) (supabaseScope, error) {
 			}
 			scope.groups[group] = true
 		}
-		if scope.project != "" && len(scope.groups) == 1 && scope.groups["account"] {
-			return scope, errors.New("account tools unavailable with project_ref")
+		if scope.project != "" && len(scope.groups) == 1 && (scope.groups["account"] || scope.groups["branching"]) {
+			return scope, errors.New("account and branching tools unavailable with project_ref")
 		}
 	}
 	return scope, nil
@@ -66,7 +69,7 @@ func parseScope(q url.Values) (supabaseScope, error) {
 
 func (s supabaseScope) allows(name string) bool {
 	group := toolGroup[name]
-	return group != "" && (s.project == "" || group != "account") && (s.groups == nil || s.groups[group])
+	return group != "" && (s.project == "" || (group != "account" && group != "branching")) && (s.groups == nil || s.groups[group])
 }
 
 // Work on a private schema copy. The SDK shares registered tools across requests.

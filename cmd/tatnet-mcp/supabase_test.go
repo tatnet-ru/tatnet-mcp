@@ -225,17 +225,17 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
 		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
 	}
-	if len(list.Tools) != 27+len(catalog) {
+	if len(list.Tools) != 38+len(catalog) {
 		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
 		switch tool.Name {
-		case "apply_migration", "create_project", "pause_project", "restore_project", "update_storage_config":
+		case "create_branch", "delete_branch", "merge_branch", "reset_branch", "rebase_branch", "delete_notebook", "apply_migration", "create_project", "pause_project", "restore_project", "update_storage_config":
 			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Fatal(tool.Name)
 			}
 			continue
-		case "open_studio", "create_edge_function_secret", "confirm_cost":
+		case "create_notebook", "open_studio", "create_edge_function_secret", "confirm_cost":
 			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
 				t.Fatal("incorrect Studio annotations")
 			}
@@ -426,7 +426,7 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 	}
 	defer session.Close()
 	list, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(list.Tools) != 25 {
+	if err != nil || len(list.Tools) != 29 {
 		t.Fatal(list, err)
 	}
 	for _, tool := range list.Tools {
@@ -464,7 +464,7 @@ func testScopedConnection(t *testing.T, base, token string) {
 	}
 	all := connectScope("project_ref=" + databaseID)
 	catalog, err := all.ListTools(ctx, nil)
-	if err != nil || len(catalog.Tools) != 25 {
+	if err != nil || len(catalog.Tools) != 30 {
 		t.Fatal("bound catalog", err, catalog)
 	}
 	for _, tool := range catalog.Tools {
