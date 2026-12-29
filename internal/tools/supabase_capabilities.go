@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type supabaseAPI struct{ project, diagnostics, deployment bool }
+type supabaseAPI struct{ project, diagnostics, deployment, studio bool }
 
 func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 	var doc struct {
@@ -39,6 +39,7 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 		return supabaseAPI{}, fmt.Errorf("missing Supabase query route")
 	}
 	return supabaseAPI{
+		studio:      has("/studio", "post"),
 		project:     has("", "get") && has("/publishable-keys", "get"),
 		diagnostics: has("/functions", "get") && has("/functions/{slug}", "get") && has("/logs", "post"),
 		deployment:  has("/functions/{slug}/deploy", "post") && has("/functions/{slug}/builds/{build_id}", "get"),
@@ -46,6 +47,13 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 }
 
 func (t *Tools) updateSupabase(s *mcp.Server, old, next supabaseAPI, allowWrite bool) {
+	if allowWrite && old.studio != next.studio {
+		if next.studio {
+			t.registerStudio(s)
+		} else {
+			s.RemoveTools("open_studio")
+		}
+	}
 	if old.deployment != next.deployment {
 		if next.deployment {
 			t.registerEdgeDeployment(s, allowWrite)
@@ -76,7 +84,7 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, 
 		t.updateSupabase(server, old, next, true)
 		t.updateSupabase(reader, old, next, false)
 	}
-	update(supabaseAPI{true, true, true}, supabaseAPI{})
+	update(supabaseAPI{true, true, true, true}, supabaseAPI{})
 	go func() {
 		var current supabaseAPI
 		ticker := time.NewTicker(2 * time.Minute)
@@ -90,7 +98,7 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, 
 			} else if current != next {
 				update(current, next)
 				current = next
-				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment)
+				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment, "studio", next.studio)
 			}
 			select {
 			case <-ctx.Done():

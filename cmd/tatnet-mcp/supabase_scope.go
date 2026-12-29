@@ -23,7 +23,7 @@ var toolGroup = map[string]string{
 	"list_databases": "account", "list_projects": "account", "get_project": "account",
 	"list_schemas": "database", "list_tables": "database", "list_extensions": "database",
 	"list_functions": "database", "list_policies": "database", "list_migrations": "database",
-	"query_database": "database", "execute_sql": "database",
+	"open_studio": "database", "query_database": "database", "execute_sql": "database",
 	"get_advisors": "debugging", "query_logs": "debugging",
 	"generate_typescript_types": "development", "get_publishable_keys": "development", "get_project_url": "development",
 	"list_edge_functions": "functions", "get_edge_function": "functions", "deploy_edge_function": "functions", "get_edge_function_build": "functions",

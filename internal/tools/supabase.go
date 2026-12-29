@@ -14,6 +14,7 @@ import (
 
 const SupabaseInstructions = `Manage only the user's selected TatNet Supabase databases.
 Use list_databases to find database_id. Inspect structure with list_schemas, list_tables (verbose for columns and constraints), list_functions, list_policies and list_extensions. Use list_migrations for Supabase CLI history, list_storage_buckets for bucket metadata and get_advisors for selected local checks.
+For Studio, use open_studio when available. Share the running link for the user to sign in privately. Never ask for a password. If access is denied, suggest reconnecting with Studio access or opening Studio at https://min.tatnet.ru/supabase.
 When available, use get_project_url and get_publishable_keys for client configuration, generate_typescript_types for table types, and search_docs for TatNet guidance.
 query_database executes one statement in a PostgreSQL-enforced read-only transaction.
 execute_sql can change schema or delete data as the constrained database owner. It requires a separate write grant. Explain destructive SQL and obtain the user's confirmation before calling it.
@@ -95,6 +96,7 @@ func (t *Tools) RegisterSupabase(s *mcp.Server) {
 	t.registerCatalog(s)
 	t.registerGuidesAndTypes(s)
 	t.registerProject(s)
+	t.registerStudio(s)
 	t.registerDiagnostics(s)
 	t.registerEdgeDeployment(s, true)
 }

@@ -357,6 +357,7 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `get_edge_function_build` | `supabase:deploy` | Inspect a build using its database ID, slug and build ID |
 | `list_edge_functions`, `get_edge_function` | `supabase:functions` | Function metadata and, for individual reads, source files up to 500 KB |
 | `query_logs` | `supabase:logs` | Latest PostgreSQL messages, 1–1440 minutes and up to 100 entries |
+| `open_studio` | `supabase:studio` | Start Studio or check readiness and return its browser link without credentials |
 | `get_project`, `get_project_url` | `supabase:read` | Selected project metadata and pinned API URL |
 | `get_publishable_keys` | `supabase:query` | Modern public client keys only, no legacy JWTs |
 | `generate_typescript_types` | `supabase:query` | TypeScript table and view types |
@@ -377,8 +378,13 @@ The server checks the public API contract on startup and every two minutes.
 Project client configuration, diagnostics and deployment appear only when their respective
 routes are available. Refresh cached tool lists after an API rollout.
 
+To use `open_studio`, enable Studio access for the selected databases during OAuth
+consent. Reconnect existing grants to opt in. SQL write access is optional.
+If the result is `preparing`, call again with `check_only=true`. Open the
+`running` link in your browser and sign in there. Never send passwords to chat.
+
 Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
-`execute_sql` and `deploy_edge_function` from this connection. The flag applies to each request. Choose
+`open_studio`, `execute_sql` and `deploy_edge_function` from this connection. The flag applies to each request. Choose
 read access during OAuth consent to enforce the restriction on the grant itself.
 OAuth resource discovery uses the canonical URL without the query string.
 
