@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.0
+
+- Add scoped project lifecycle, purchase confirmation, migration history writes,
+  Storage bucket configuration, private Edge secret entry, database issues,
+  additional advisors and bounded PostgreSQL log search and aggregation.
+
 ## 1.13.0
 
 - Add open_studio on the Supabase endpoint with explicit consent, readiness checks and a browser link without credentials.

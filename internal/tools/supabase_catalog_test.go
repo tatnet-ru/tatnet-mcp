@@ -25,7 +25,7 @@ func TestPostgres17Catalog(t *testing.T) {
  INSERT INTO supabase_migrations.schema_migrations VALUES ('20261215');
  `)
 	for _, q := range []string{schemasSQL, extensionsSQL, migrationsSQL, bucketsSQL, policiesSQL, functionsSQL, typesSQL,
-		tablesSQL + tableSourceSQL, tablesSQL + tableDetailsSQL + tableSourceSQL, securitySQL, performanceSQL} {
+		tablesSQL + tableSourceSQL, tablesSQL + tableDetailsSQL + tableSourceSQL, securitySQL, performanceSQL, issuesSQL} {
 		sql.WriteString(strings.ReplaceAll(q, "$schemas", "pg_catalog.convert_from(pg_catalog.decode('7075626c6963','hex'),'UTF8')") + " LIMIT 101 OFFSET 0;\n")
 	}
 	sql.WriteString("ROLLBACK;")
@@ -35,7 +35,7 @@ func TestPostgres17Catalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, expected := range []string{"20261215", "FOREIGN KEY", "rls_disabled", "rls_without_policies", "no_primary_key", "public|sample|r|id|int4|f|f|t|t"} {
+	for _, expected := range []string{"20261215", "FOREIGN KEY", "rls_disabled", "rls_without_policies", "no_primary_key", "unindexed_foreign_key", "public|sample|r|id|int4|f|f|t|t"} {
 		if !strings.Contains(string(out), expected) {
 			t.Errorf("missing %s: %s", expected, out)
 		}

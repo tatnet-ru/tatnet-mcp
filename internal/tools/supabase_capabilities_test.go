@@ -43,7 +43,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 	s := mcp.NewServer(impl, nil)
 	tools := New("http://example.test")
 	tools.RegisterSupabase(s)
-	s.RemoveTools("open_studio", "execute_sql", "deploy_edge_function")
+	s.RemoveTools("open_studio", "execute_sql", "deploy_edge_function", "create_edge_function_secret", "apply_migration", "update_storage_config", "create_project", "confirm_cost", "pause_project", "restore_project")
 	a, b := mcp.NewInMemoryTransports()
 	server, err := s.Connect(ctx, a, nil)
 	if err != nil {
@@ -55,15 +55,18 @@ func TestRollingSupabaseAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	current := supabaseAPI{true, true, true, true}
-	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true, true}, {}} {
+	current := supabaseAPI{true, true, true, true, true}
+	for _, next := range []supabaseAPI{{}, {project: true}, {true, true, true, true, true}, {}} {
 		tools.updateSupabase(s, current, next, false)
 		current = next
 		list, err := c.ListTools(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		count := 13
+		count := 15
+		if next.management {
+			count += 3
+		}
 		if next.project {
 			count += 3
 		}
@@ -77,7 +80,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 			t.Fatal(len(list.Tools), count)
 		}
 		for _, tool := range list.Tools {
-			if tool.Name == "open_studio" || tool.Name == "execute_sql" || tool.Name == "deploy_edge_function" {
+			if !tool.Annotations.ReadOnlyHint || tool.Name == "open_studio" || tool.Name == "execute_sql" || tool.Name == "deploy_edge_function" {
 				t.Fatal("write enabled")
 			}
 		}

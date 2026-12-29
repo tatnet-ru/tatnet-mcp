@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type supabaseAPI struct{ project, diagnostics, deployment, studio bool }
+type supabaseAPI struct{ project, diagnostics, deployment, studio, management bool }
 
 func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 	var doc struct {
@@ -39,6 +39,7 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 		return supabaseAPI{}, fmt.Errorf("missing Supabase query route")
 	}
 	return supabaseAPI{
+		management:  doc.Paths["/supabase/account"]["get"] != nil && doc.Paths["/supabase/cost"]["get"] != nil && doc.Paths["/supabase/confirm-cost"]["post"] != nil && doc.Paths["/supabase"]["post"] != nil && has("/lifecycle/{operation}", "post"),
 		studio:      has("/studio", "post"),
 		project:     has("", "get") && has("/publishable-keys", "get"),
 		diagnostics: has("/functions", "get") && has("/functions/{slug}", "get") && has("/logs", "post"),
@@ -47,11 +48,18 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 }
 
 func (t *Tools) updateSupabase(s *mcp.Server, old, next supabaseAPI, allowWrite bool) {
+	if old.management != next.management {
+		if next.management {
+			t.registerManagement(s, allowWrite)
+		} else {
+			s.RemoveTools("list_organizations", "get_organization", "get_cost", "create_project", "confirm_cost", "pause_project", "restore_project")
+		}
+	}
 	if allowWrite && old.studio != next.studio {
 		if next.studio {
 			t.registerStudio(s)
 		} else {
-			s.RemoveTools("open_studio")
+			s.RemoveTools("open_studio", "create_edge_function_secret")
 		}
 	}
 	if old.deployment != next.deployment {
@@ -84,7 +92,7 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, 
 		t.updateSupabase(server, old, next, true)
 		t.updateSupabase(reader, old, next, false)
 	}
-	update(supabaseAPI{true, true, true, true}, supabaseAPI{})
+	update(supabaseAPI{true, true, true, true, true}, supabaseAPI{})
 	go func() {
 		var current supabaseAPI
 		ticker := time.NewTicker(2 * time.Minute)
@@ -98,7 +106,7 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, 
 			} else if current != next {
 				update(current, next)
 				current = next
-				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment, "studio", next.studio)
+				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment, "studio", next.studio, "management", next.management)
 			}
 			select {
 			case <-ctx.Done():
