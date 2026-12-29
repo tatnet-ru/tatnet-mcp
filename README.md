@@ -382,6 +382,20 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
 
+### Supabase product feedback
+
+Use `submit_feedback` only with the user's approval. Pass `feedback` (1–1000
+characters) and optionally `project_id` (the TatNet database UUID). The recipient
+is the TatNet team. Exclude secrets, personal data, logs and database contents.
+Give the user the returned `delete_token`. To remove the message, call
+`delete_feedback` with the same author, account, optional project and token.
+A missing receipt returns `deleted=false`. Do not retry submissions automatically.
+
+The `feedback` tools are hidden with `read_only=true`. With `project_ref` both
+tools use the bound database. No SQL write permission is needed. The API stores
+feedback in private support storage under `mcp-feedback/supabase/`, separate
+from customer databases. It does not create tickets or notify other users.
+
 ### Migration branches and notebooks
 
 For an existing ChatGPT connection, refresh tools in the plugin settings and
@@ -456,7 +470,7 @@ OAuth resource discovery uses the canonical URL without the query string.
 To bind one database, set `project_ref` to its TatNet database UUID. The server
 omits account and branching tools, supplies the UUID and rejects explicit `database_id` arguments.
 Use `features=database,debugging` to select groups. Supported groups are
-`account`, `branching`, `notebooks`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
+`account`, `branching`, `feedback`, `notebooks`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
 Omit `features` for all available groups. Filters apply to both listing and calling
 tools on each request. They do not narrow the underlying token. Select only the
 intended database during OAuth consent. Example (replace the sample UUID):

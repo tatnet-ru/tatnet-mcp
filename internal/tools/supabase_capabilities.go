@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type supabaseAPI struct{ project, diagnostics, deployment, studio, management bool }
+type supabaseAPI struct{ project, diagnostics, deployment, studio, management, feedback bool }
 
 func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 	var doc struct {
@@ -39,6 +39,7 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 		return supabaseAPI{}, fmt.Errorf("missing Supabase query route")
 	}
 	return supabaseAPI{
+		feedback:    doc.Paths["/supabase/feedback"]["post"] != nil && doc.Paths["/supabase/feedback/delete"]["post"] != nil,
 		management:  doc.Paths["/supabase/account"]["get"] != nil && doc.Paths["/supabase/cost"]["get"] != nil && doc.Paths["/supabase/confirm-cost"]["post"] != nil && doc.Paths["/supabase"]["post"] != nil && has("/lifecycle/{operation}", "post"),
 		studio:      has("/studio", "post"),
 		project:     has("", "get") && has("/publishable-keys", "get"),
@@ -48,6 +49,13 @@ func (t *Tools) discoverSupabase(ctx context.Context) (supabaseAPI, error) {
 }
 
 func (t *Tools) updateSupabase(s *mcp.Server, old, next supabaseAPI, allowWrite bool) {
+	if allowWrite && old.feedback != next.feedback {
+		if next.feedback {
+			t.registerFeedback(s)
+		} else {
+			s.RemoveTools("submit_feedback", "delete_feedback")
+		}
+	}
 	if old.management != next.management {
 		if next.management {
 			t.registerManagement(s, allowWrite)
@@ -92,7 +100,7 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, 
 		t.updateSupabase(server, old, next, true)
 		t.updateSupabase(reader, old, next, false)
 	}
-	update(supabaseAPI{true, true, true, true, true}, supabaseAPI{})
+	update(supabaseAPI{true, true, true, true, true, true}, supabaseAPI{})
 	go func() {
 		var current supabaseAPI
 		ticker := time.NewTicker(2 * time.Minute)
@@ -106,7 +114,7 @@ func (t *Tools) WatchSupabaseAPI(ctx context.Context, log *slog.Logger, server, 
 			} else if current != next {
 				update(current, next)
 				current = next
-				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment, "studio", next.studio, "management", next.management)
+				log.Info("Supabase API capabilities changed", "project", next.project, "diagnostics", next.diagnostics, "deployment", next.deployment, "studio", next.studio, "management", next.management, "feedback", next.feedback)
 			}
 			select {
 			case <-ctx.Done():

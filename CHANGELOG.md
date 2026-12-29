@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.0
+
+- Submit and remove TatNet Supabase product feedback with an author-scoped
+  receipt and optional project binding. Both tools respect read-only mode.
+
 ## 1.15.0
 
 - Preview and apply migration branches between separately authorized Supabase
