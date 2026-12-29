@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.0
+
+- Preview and apply migration branches between separately authorized Supabase
+  databases. Detaching preserves the database and its billing.
+- Save, review, run and remove database notebooks. SQL cells are read-only.
+  Logs retain their own permission check.
+
 ## 1.14.0
 
 - Add scoped project lifecycle, purchase confirmation, migration history writes,

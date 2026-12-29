@@ -43,7 +43,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 	s := mcp.NewServer(impl, nil)
 	tools := New("http://example.test")
 	tools.RegisterSupabase(s)
-	s.RemoveTools("open_studio", "execute_sql", "deploy_edge_function", "create_edge_function_secret", "apply_migration", "update_storage_config", "create_project", "confirm_cost", "pause_project", "restore_project")
+	s.RemoveTools("create_notebook", "delete_notebook", "create_branch", "reset_branch", "merge_branch", "rebase_branch", "delete_branch", "open_studio", "execute_sql", "deploy_edge_function", "create_edge_function_secret", "apply_migration", "update_storage_config", "create_project", "confirm_cost", "pause_project", "restore_project")
 	a, b := mcp.NewInMemoryTransports()
 	server, err := s.Connect(ctx, a, nil)
 	if err != nil {
@@ -63,7 +63,7 @@ func TestRollingSupabaseAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count := 15
+		count := 19
 		if next.management {
 			count += 3
 		}

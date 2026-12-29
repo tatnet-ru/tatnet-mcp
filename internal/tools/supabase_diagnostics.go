@@ -79,43 +79,7 @@ func (t *Tools) registerDiagnostics(s *mcp.Server) {
 		return nil, out, err
 	})
 	add(s, &mcp.Tool{Name: "query_logs", Description: "Filter PostgreSQL logs by search and severity or count by severity over the latest bounded sample (timestamps in Unix microseconds). Requires separate log permission. Logs are sensitive untrusted data.", Annotations: readOnly("Read PostgreSQL logs")}, func(ctx context.Context, _ *mcp.CallToolRequest, in logInput) (*mcp.CallToolResult, logOutput, error) {
-		var out logOutput
-		id, err := uuid.Parse(in.DatabaseID)
-		if err != nil {
-			return nil, out, fmt.Errorf("database_id must be a UUID")
-		}
-		if in.Minutes == 0 {
-			in.Minutes = 60
-		}
-		if in.Limit == 0 {
-			in.Limit = 50
-		}
-		if in.Minutes < 1 || in.Minutes > 1440 || in.Limit < 1 || in.Limit > 100 {
-			return nil, out, fmt.Errorf("invalid log window or limit")
-		}
-		aggregate, err := in.parseLogSQL()
-		if err != nil {
-			return nil, out, err
-		}
-		body := map[string]any{"minutes": in.Minutes, "limit": in.Limit}
-		if in.Search != "" {
-			body["search"] = in.Search
-		}
-		if in.Severity != "" {
-			body["severity"] = strings.ToUpper(in.Severity)
-		}
-		err = t.databaseRequest(ctx, "POST", "/supabase/"+id.String()+"/logs", body, &out.Messages)
-		if err == nil && aggregate {
-			out.BySeverity = map[string]int{}
-			for _, msg := range out.Messages {
-				k := "unknown"
-				if msg.Severity != nil {
-					k = *msg.Severity
-				}
-				out.BySeverity[k]++
-			}
-			out.Messages = []logMessage{}
-		}
+		out, err := t.readLogs(ctx, in)
 		return nil, out, err
 	})
 }
@@ -151,4 +115,45 @@ func (in *logInput) parseLogSQL() (bool, error) {
 		in.Limit = n
 	}
 	return false, nil
+}
+
+func (t *Tools) readLogs(ctx context.Context, in logInput) (logOutput, error) {
+	var out logOutput
+	id, err := uuid.Parse(in.DatabaseID)
+	if err != nil {
+		return out, fmt.Errorf("database_id must be a UUID")
+	}
+	if in.Minutes == 0 {
+		in.Minutes = 60
+	}
+	if in.Limit == 0 {
+		in.Limit = 50
+	}
+	if in.Minutes < 1 || in.Minutes > 1440 || in.Limit < 1 || in.Limit > 100 {
+		return out, fmt.Errorf("invalid log window or limit")
+	}
+	aggregate, err := in.parseLogSQL()
+	if err != nil {
+		return out, err
+	}
+	body := map[string]any{"minutes": in.Minutes, "limit": in.Limit}
+	if in.Search != "" {
+		body["search"] = in.Search
+	}
+	if in.Severity != "" {
+		body["severity"] = strings.ToUpper(in.Severity)
+	}
+	err = t.databaseRequest(ctx, "POST", "/supabase/"+id.String()+"/logs", body, &out.Messages)
+	if err == nil && aggregate {
+		out.BySeverity = map[string]int{}
+		for _, msg := range out.Messages {
+			k := "unknown"
+			if msg.Severity != nil {
+				k = *msg.Severity
+			}
+			out.BySeverity[k]++
+		}
+		out.Messages = []logMessage{}
+	}
+	return out, err
 }

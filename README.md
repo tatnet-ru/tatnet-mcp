@@ -382,6 +382,44 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
 
+### Migration branches and notebooks
+
+For an existing ChatGPT connection, refresh tools in the plugin settings and
+open a new chat. Reconnect to change the database selection.
+
+- `create_branch` attaches an independently provisioned, empty Supabase database
+  (`branch_id`) to a parent (`database_id`). Select both in OAuth. Only the
+  migration statements are replayed. Rows, storage objects, keys, untracked
+  DDL, Edge Functions and settings are not cloned. Inspect scripts for seed
+  data and side effects. Keep sensitive data out of migration files.
+- `list_branches` checks the branch marker in each authorized database on
+  the requested page. Follow `next_offset` and check `unavailable`.
+- `rebase_branch` applies missing parent migrations to the branch.
+  `merge_branch` requires an up-to-date branch, and applies its additional
+  migrations to the parent. Resolve conflicting versions manually.
+- `reset_branch` requires reviewed `rollback_sql` to reverse branch-only
+  migrations. It removes their versions and applies missing parent versions
+  in one transaction. Verify the resulting schema. Untracked changes remain.
+- `delete_branch` detaches only. **Charges continue** until you delete the
+  separate database in [TatNet](https://min.tatnet.ru/supabase).
+- Preview each change without `confirmed`. Review both IDs, SQL and costs,
+  then repeat with the same arguments, `plan_id` and `confirmed=true`.
+  Both databases must be active. Read access is required on both and SQL
+  write on the destination. Each plan checks both histories, then locks and
+  checks the destination again. Concurrent source changes after that snapshot
+  need a subsequent sync. Use up to 100 named migrations with 14-digit
+  versions and saved statements. The encoded SQL transaction is capped at
+  100 KB. Use the normal migration pipeline for larger histories.
+
+`create_notebook` saves 1–10 cells (12 KB total) in `tatnet_mcp.notebooks`
+with SQL write permission. All database readers can inspect definitions.
+Never store secrets. Use `list_notebooks` and `get_notebook` to review the
+contents. Pass that exact `revision` and `confirmed=true` to `run_notebook`
+or `delete_notebook`. Only deletion requires write access. Markdown is text,
+SQL runs one read-only statement per cell (25 rows, 3 seconds), and logs
+use the PostgreSQL subset below with separate `supabase:logs` permission.
+Results are returned to the caller and never saved in the notebook.
+
 The server checks the public API contract on startup and every two minutes.
 Project client configuration, diagnostics and deployment appear only when their respective
 routes are available. Refresh cached tool lists after an API rollout.
@@ -416,9 +454,9 @@ read access during OAuth consent to enforce the restriction on the grant itself.
 OAuth resource discovery uses the canonical URL without the query string.
 
 To bind one database, set `project_ref` to its TatNet database UUID. The server
-omits account tools, supplies the UUID and rejects explicit `database_id` arguments.
+omits account and branching tools, supplies the UUID and rejects explicit `database_id` arguments.
 Use `features=database,debugging` to select groups. Supported groups are
-`account`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
+`account`, `branching`, `notebooks`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
 Omit `features` for all available groups. Filters apply to both listing and calling
 tools on each request. They do not narrow the underlying token. Select only the
 intended database during OAuth consent. Example (replace the sample UUID):
