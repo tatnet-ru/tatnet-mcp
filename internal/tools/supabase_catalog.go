@@ -87,17 +87,20 @@ func (t *Tools) registerCatalog(s *mcp.Server) {
 		}
 		return t.scopedCatalog(ctx, in.SchemaFilter, tablesSQL+extra+tableSourceSQL+" ORDER BY n.nspname,c.relname")
 	})
-	add(s, &mcp.Tool{Name: "get_advisors", Description: "Local checks only. security flags disabled RLS or RLS without policies. performance flags missing primary keys on ordinary tables.", Annotations: readOnly("Get database advisors")}, func(ctx context.Context, _ *mcp.CallToolRequest, in AdvisorsIn) (*mcp.CallToolResult, SQLOut, error) {
+	add(s, &mcp.Tool{Name: "get_issues", Description: "Inspect RLS, definer search paths, missing primary keys, foreign key indexes and invalid indexes. Findings need review.", Annotations: readOnly("Inspect database issues")}, func(ctx context.Context, _ *mcp.CallToolRequest, in SchemaFilter) (*mcp.CallToolResult, SQLOut, error) {
+		return t.scopedCatalog(ctx, in, issuesSQL)
+	})
+	add(s, &mcp.Tool{Name: "get_advisors", Description: "Local checks only. security flags disabled RLS or RLS without policies. Also flags SECURITY DEFINER routines without a pinned search_path. performance checks primary keys and foreign-key indexes.", Annotations: readOnly("Get database advisors")}, func(ctx context.Context, _ *mcp.CallToolRequest, in AdvisorsIn) (*mcp.CallToolResult, SQLOut, error) {
 		var query string
 		switch in.Type {
 		case "security":
-			query = securitySQL
+			query = securityChecks
 		case "performance":
-			query = performanceSQL
+			query = performanceChecks
 		default:
 			return nil, SQLOut{}, fmt.Errorf("type must be security or performance")
 		}
-		return t.scopedCatalog(ctx, in.SchemaFilter, query+" ORDER BY n.nspname,c.relname")
+		return t.scopedCatalog(ctx, in.SchemaFilter, query+" ORDER BY 1,2,3,4")
 	})
 }
 
@@ -154,3 +157,28 @@ const performanceSQL = `SELECT n.nspname AS schema,c.relname AS name,'no_primary
 'Review whether a stable primary key is appropriate' AS recommendation` + tableSourceSQL + `
 AND c.relkind='r' AND NOT c.relispartition AND NOT EXISTS
 (SELECT FROM pg_catalog.pg_index WHERE indrelid=c.oid AND indisprimary)`
+
+const definerSQL = `SELECT n.nspname AS schema,p.proname AS name,'definer_search_path' AS finding,
+'Review SECURITY DEFINER search_path and pin trusted schemas' AS recommendation
+FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname IN ($schemas) AND p.prosecdef
+AND NOT EXISTS (SELECT FROM pg_catalog.unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')`
+
+const fkSQL = `SELECT n.nspname AS schema,c.relname AS name,'unindexed_foreign_key' AS finding,
+'Consider an index for foreign key ' || k.conname AS recommendation
+FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE k.contype='f' AND n.nspname IN ($schemas) AND NOT EXISTS (
+SELECT FROM pg_catalog.pg_index i WHERE i.indrelid=c.oid AND i.indisvalid AND i.indpred IS NULL
+AND i.indnkeyatts >= cardinality(k.conkey)
+AND i.indkey[0:cardinality(k.conkey)-1] @> k.conkey)`
+
+const healthSQL = `SELECT n.nspname AS schema,c.relname AS name,'invalid_index' AS finding,
+'Check failed index builds and review before rebuilding' AS recommendation
+FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE NOT i.indisvalid AND n.nspname IN ($schemas)`
+
+const securityChecks = securitySQL + " UNION ALL " + definerSQL
+const performanceChecks = performanceSQL + " UNION ALL " + fkSQL
+const issuesSQL = securityChecks + " UNION ALL " + performanceChecks + " UNION ALL " + healthSQL + " ORDER BY 1,2,3,4"

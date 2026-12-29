@@ -86,11 +86,41 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			io.WriteString(w, `{"error":{"message":"grant revoked or SQL denied"}}`)
 			return
 		}
+		if r.URL.Path == "/supabase" && r.Method == "POST" {
+			var b map[string]any
+			if json.NewDecoder(r.Body).Decode(&b) != nil || b["confirm_cost_id"] != databaseID || b["name"] != "sample" || b["organization_id"] != databaseID {
+				t.Error("wrong purchase", b)
+			}
+			io.WriteString(w, `{"id":"`+databaseID+`","name":"sample","status":"provisioning","read_only":false}`)
+			return
+		}
 		if r.URL.Path == "/supabase" {
 			io.WriteString(w, `{"data":[{"id":"`+databaseID+`","name":"DB","status":"active","read_only":false}],"limit":50,"offset":0,"count":1}`)
 			return
 		}
 		switch r.URL.Path {
+		case "/supabase/account":
+			io.WriteString(w, `{"id":"`+databaseID+`","name":"org"}`)
+			return
+		case "/supabase/cost":
+			if r.URL.Query().Get("tier") != "pro" {
+				t.Error("missing tier")
+			}
+			io.WriteString(w, `{"organization_id":"`+databaseID+`","tier":"pro","monthly_rub":"1490","hourly_rub":"2.04"}`)
+			return
+		case "/supabase/confirm-cost":
+			var b map[string]any
+			if json.NewDecoder(r.Body).Decode(&b) != nil || b["monthly_rub"] != "1490" || b["confirmed"] != true || b["organization_id"] != databaseID {
+				t.Error("wrong confirmation", b)
+			}
+			io.WriteString(w, `{"confirm_cost_id":"`+databaseID+`","expires_at":"2026-12-29T11:00:00Z"}`)
+			return
+		case "/supabase/" + databaseID + "/lifecycle/pause", "/supabase/" + databaseID + "/lifecycle/restore":
+			if r.Method != "POST" {
+				t.Error("lifecycle method")
+			}
+			io.WriteString(w, `{"id":"`+databaseID+`","name":"sample","status":"active","read_only":false}`)
+			return
 		case "/supabase/" + databaseID + "/studio":
 			if r.Method != "POST" {
 				t.Error("unexpected Studio method")
@@ -195,11 +225,17 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
 		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
 	}
-	if len(list.Tools) != 15+len(catalog) {
+	if len(list.Tools) != 27+len(catalog) {
 		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
-		if tool.Name == "open_studio" {
+		switch tool.Name {
+		case "apply_migration", "create_project", "pause_project", "restore_project", "update_storage_config":
+			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+				t.Fatal(tool.Name)
+			}
+			continue
+		case "open_studio", "create_edge_function_secret", "confirm_cost":
 			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
 				t.Fatal("incorrect Studio annotations")
 			}
@@ -210,6 +246,27 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		}
 		if (tool.Name == "execute_sql" || tool.Name == "deploy_edge_function") && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.IdempotentHint) {
 			t.Fatal("unsafe SQL annotations")
+		}
+	}
+	for name, args := range map[string]map[string]any{
+		"list_organizations": {}, "get_organization": {"organization_id": databaseID},
+		"get_cost":       {"tier": "pro"},
+		"confirm_cost":   {"organization_id": databaseID, "tier": "pro", "name": "sample", "monthly_rub": "1490", "confirmed": true},
+		"create_project": {"organization_id": databaseID, "tier": "pro", "name": "sample", "confirm_cost_id": databaseID},
+		"pause_project":  {"database_id": databaseID, "confirmed": true}, "restore_project": {"database_id": databaseID, "confirmed": true},
+		"get_issues": {"database_id": databaseID, "limit": 12}, "get_storage_config": {"database_id": databaseID, "limit": 12},
+		"query_logs":                  {"database_id": databaseID, "sql": "SELECT severity, count(*) FROM postgres_logs GROUP BY severity"},
+		"create_edge_function_secret": {"database_id": databaseID, "check_only": true, "name": "MY_SECRET"},
+	} {
+		out, msg, bad := call(t, s, name, args)
+		if bad || len(out) == 0 || strings.Contains(msg, "hidden") {
+			t.Fatal(name, msg)
+		}
+		if name == "create_edge_function_secret" && out["entry_url"] != "https://example.test/project/default/functions/secrets" {
+			t.Fatal(out)
+		}
+		if name == "query_logs" && out["by_severity"] == nil {
+			t.Fatal(out)
 		}
 	}
 	studioArgs := map[string]any{"database_id": databaseID}
@@ -369,7 +426,7 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 	}
 	defer session.Close()
 	list, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(list.Tools) != 20 {
+	if err != nil || len(list.Tools) != 25 {
 		t.Fatal(list, err)
 	}
 	for _, tool := range list.Tools {
@@ -407,7 +464,7 @@ func testScopedConnection(t *testing.T, base, token string) {
 	}
 	all := connectScope("project_ref=" + databaseID)
 	catalog, err := all.ListTools(ctx, nil)
-	if err != nil || len(catalog.Tools) != 20 {
+	if err != nil || len(catalog.Tools) != 25 {
 		t.Fatal("bound catalog", err, catalog)
 	}
 	for _, tool := range catalog.Tools {

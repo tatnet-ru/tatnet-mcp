@@ -357,6 +357,14 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `get_edge_function_build` | `supabase:deploy` | Inspect a build using its database ID, slug and build ID |
 | `list_edge_functions`, `get_edge_function` | `supabase:functions` | Function metadata and, for individual reads, source files up to 500 KB |
 | `query_logs` | `supabase:logs` | Latest PostgreSQL messages, 1–1440 minutes and up to 100 entries |
+| `list_organizations`, `get_organization` | selected database read or creation | Only the connected TatNet account |
+| `get_cost`, `confirm_cost`, `create_project` | `supabase:create` | Create a standalone database after explicit approval |
+| `pause_project`, `restore_project` | `supabase:lifecycle` | Pause or resume a selected database, no backup restoration |
+| `get_issues` | `supabase:query` | Local security, performance and invalid-index checks |
+| `apply_migration` | `supabase:sql` | Transactional script and version in Supabase CLI history |
+| `get_storage_config` | `supabase:query` | Read effective per-bucket upload restrictions |
+| `update_storage_config` | `supabase:sql` | Change per-bucket file size and MIME overrides without changing visibility |
+| `create_edge_function_secret` | `supabase:studio` | Return the Studio page for private entry by the user |
 | `open_studio` | `supabase:studio` | Start Studio or check readiness and return its browser link without credentials |
 | `get_project`, `get_project_url` | `supabase:read` | Selected project metadata and pinned API URL |
 | `get_publishable_keys` | `supabase:query` | Modern public client keys only, no legacy JWTs |
@@ -370,7 +378,7 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `list_extensions` | `supabase:query` | Available extensions and installed versions |
 | `list_migrations` | `supabase:query` | Supabase CLI versions and names, newest first |
 | `list_storage_buckets` | `supabase:query` | Bucket metadata and upload restrictions |
-| `get_advisors` | `supabase:query` | Local checks for RLS and primary keys |
+| `get_advisors` | `supabase:query` | Local checks for RLS, definer search paths, primary keys and foreign-key indexes |
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
 
@@ -378,13 +386,32 @@ The server checks the public API contract on startup and every two minutes.
 Project client configuration, diagnostics and deployment appear only when their respective
 routes are available. Refresh cached tool lists after an API rollout.
 
+Creation requires a separate account-level opt-in. The OAuth client can approve
+paid purchases. Show the user the organization, database name, tier, hourly
+billing and monthly RUB rate from `get_cost`. After the user agrees, send the
+exact quoted price to `confirm_cost`, then use its one-time ID within five
+minutes with `create_project`. Never retry after an uncertain result. Verify
+the database in https://min.tatnet.ru/supabase and reconnect to select it.
+Creation alone grants no database access. Pausing interrupts connected apps.
+
+Use a unique 14-digit UTC migration version, snake_case name and up to 48 KB
+of SQL with no explicit transaction control. Review and confirm the SQL first.
+Storage overrides are bounded by the service maximum of 50 MiB. No global
+Storage service settings change. Enter Edge secrets only in the Studio browser
+form. The tool does not receive values or claim that a secret was saved.
+
+`query_logs` supports substring search, severity and a bounded SQL subset over
+PostgreSQL messages. Use `SELECT * FROM postgres_logs WHERE severity = 'ERROR' LIMIT 20`
+or `SELECT severity, count(*) FROM postgres_logs GROUP BY severity`. Counts
+cover the returned sample only. Severity filtering scans at most 1000 entries.
+
 To use `open_studio`, enable Studio access for the selected databases during OAuth
 consent. Reconnect existing grants to opt in. SQL write access is optional.
 If the result is `preparing`, call again with `check_only=true`. Open the
 `running` link in your browser and sign in there. Never send passwords to chat.
 
 Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
-`open_studio`, `execute_sql` and `deploy_edge_function` from this connection. The flag applies to each request. Choose
+all write tools including Studio launch, migrations, purchases and lifecycle changes. The flag applies to each request. Choose
 read access during OAuth consent to enforce the restriction on the grant itself.
 OAuth resource discovery uses the canonical URL without the query string.
 

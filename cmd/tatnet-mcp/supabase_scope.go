@@ -20,6 +20,9 @@ type supabaseScope struct {
 }
 
 var toolGroup = map[string]string{
+	"list_organizations": "account", "get_organization": "account", "get_cost": "account", "confirm_cost": "account", "create_project": "account", "pause_project": "account", "restore_project": "account",
+	"apply_migration": "database", "get_issues": "debugging", "create_edge_function_secret": "functions",
+	"get_storage_config": "storage", "update_storage_config": "storage",
 	"list_databases": "account", "list_projects": "account", "get_project": "account",
 	"list_schemas": "database", "list_tables": "database", "list_extensions": "database",
 	"list_functions": "database", "list_policies": "database", "list_migrations": "database",
