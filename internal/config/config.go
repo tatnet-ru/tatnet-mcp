@@ -9,6 +9,8 @@ import (
 )
 
 type Config struct {
+	RegistrationURL string
+	RequireSSO      bool
 	// Listen — адрес HTTP-сервера. Апп платформы слушает то, что ему дали.
 	Listen string
 	// APIBaseURL — публичный /v1. MCP ходит туда ровно как CLI и SDK: своей
@@ -43,7 +45,12 @@ func (c Config) Resource() string { return c.PublicURL + "/mcp" }
 func (c Config) PublicURLs() []string { return append([]string{c.PublicURL}, c.ExtraPublicURLs...) }
 
 func Load() (Config, error) {
+	mode := os.Getenv("MCP_REQUIRE_SSO")
+	if mode != "" && mode != "0" && mode != "1" {
+		return Config{}, fmt.Errorf("invalid MCP_REQUIRE_SSO")
+	}
 	c := Config{
+		RequireSSO:     mode == "1",
 		Listen:         listenAddr(),
 		APIBaseURL:     strings.TrimRight(env("API_BASE_URL", "https://api.tatnet.ru/v1"), "/"),
 		PublicURL:      strings.TrimRight(env("PUBLIC_URL", "https://mcp.tatnet.cloud"), "/"),
@@ -55,6 +62,15 @@ func Load() (Config, error) {
 		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
 			c.ExtraPublicURLs = append(c.ExtraPublicURLs, u)
 		}
+	}
+	if endpoint := os.Getenv("OIDC_REGISTRATION_URL"); endpoint != "" {
+		u, err := url.Parse(endpoint)
+		if err != nil || c.OIDCIssuer == "" || u.Hostname() == "" || u.User != nil ||
+			u.Path != "/oauth2/register" || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+			(u.Scheme != "https" && !(u.Scheme == "http" && u.Hostname() == "127.0.0.1")) {
+			return Config{}, fmt.Errorf("invalid OIDC_REGISTRATION_URL")
+		}
+		c.RegistrationURL = endpoint
 	}
 	c.OIDCJWKSURL = env("OIDC_JWKS_URL", c.OIDCIssuer+"/.well-known/jwks.json")
 	if c.OIDCIssuer != "" && c.InternalSecret == "" {

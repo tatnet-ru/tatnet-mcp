@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -46,10 +47,13 @@ const (
 // предел, за который отзыв подключения в панели доходит до клиента.
 const positiveTTL = 60 * time.Second
 
+var sessionPattern = regexp.MustCompile(`^[1-9][0-9]{0,38}$`)
+
 const maxEntries = 10000
 
 // Principal — от чьего имени идут вызовы /v1. Ровно одно из APIKey и Grant.
 type Principal struct {
+	Session   string
 	APIKey    string
 	Grant     string
 	AccountID string
@@ -61,6 +65,9 @@ func (p Principal) Editor(internalSecret string) tatnet.RequestEditorFn {
 	return func(_ context.Context, req *http.Request) error {
 		if p.Grant != "" {
 			req.Header.Set(GrantHeader, p.Grant)
+			if p.Session != "" {
+				req.Header.Set("X-TatNet-MCP-Session", p.Session)
+			}
 			req.Header.Set(SecretHeader, internalSecret)
 			return nil
 		}
@@ -80,7 +87,8 @@ func FromContext(ctx context.Context) (Principal, bool) {
 }
 
 type Config struct {
-	APIBase string
+	RequireSSO bool
+	APIBase    string
 	// Issuer и JWKSURL сервера авторизации (Hydra). Пустой Issuer — вход через
 	// OAuth выключен, принимаются только ключи.
 	Issuer  string
@@ -145,11 +153,11 @@ func (v *Verifier) Verify(ctx context.Context, token string, r *http.Request) (*
 	case strings.HasPrefix(token, KeyPrefix):
 		p = Principal{APIKey: token}
 	case v.keys != nil && strings.Count(token, ".") == 2:
-		grant, exp, err := v.parseJWT(ctx, token, resource)
+		parsed, exp, err := v.parseJWT(ctx, token, resource)
 		if err != nil {
 			return nil, err
 		}
-		p, expires = Principal{Grant: grant}, exp
+		p, expires = parsed, exp
 	default:
 		return nil, invalid("expected a TatNet API key (%s…) or a token from %s", KeyPrefix, orNone(v.cfg.Issuer))
 	}
@@ -177,6 +185,11 @@ func (v *Verifier) Verify(ctx context.Context, token string, r *http.Request) (*
 	}
 	p.AccountID, p.KeyID = resp.JSON200.AccountId, resp.JSON200.KeyId
 
+	// A signed web session must still be live on every call, even on an
+	// already initialized MCP connection. Never cache this decision.
+	if p.Session != "" {
+		return info(p, expires), nil
+	}
 	cacheUntil := v.now().Add(positiveTTL)
 	if !expires.IsZero() && expires.Before(cacheUntil) {
 		cacheUntil = expires
@@ -191,10 +204,11 @@ func (v *Verifier) Verify(ctx context.Context, token string, r *http.Request) (*
 }
 
 // parseJWT проверяет токен Hydra и достаёт из него id подключения.
-func (v *Verifier) parseJWT(ctx context.Context, token, resource string) (string, time.Time, error) {
+func (v *Verifier) parseJWT(ctx context.Context, token, resource string) (Principal, time.Time, error) {
 	var claims struct {
 		jwt.RegisteredClaims
-		Ext map[string]any `json:"ext"`
+		Version string         `json:"session_version"`
+		Ext     map[string]any `json:"ext"`
 	}
 	// Отказ получить ключи — наша сторона, а не плохой токен: библиотека
 	// заворачивает любую ошибку keyfunc в «не проверяем», поэтому причина
@@ -215,23 +229,31 @@ func (v *Verifier) parseJWT(ctx context.Context, token, resource string) (string
 		jwt.WithLeeway(60*time.Second),
 	)
 	if fetchErr != nil {
-		return "", time.Time{}, ErrUnavailable
+		return Principal{}, time.Time{}, ErrUnavailable
 	}
 	if err != nil {
-		return "", time.Time{}, invalid("%v", err)
+		return Principal{}, time.Time{}, invalid("%v", err)
 	}
 	// Аудиторию ставит api на согласии; свою `audience` клиент при
 	// регистрации может прописать какую угодно, поэтому одна она ничего не
 	// доказывает — но токен, выданный для ДРУГОГО ресурса, здесь не годится.
 	if resource == "" || !slices.Contains(claims.Audience, resource) {
-		return "", time.Time{}, invalid("token was not issued for %s", orNone(resource))
+		return Principal{}, time.Time{}, invalid("token was not issued for %s", orNone(resource))
 	}
 	// Доверие держится на этом поле: его кладёт только экран согласия TatNet.
 	grant, _ := claims.Ext[GrantClaim].(string)
 	if _, err := uuid.Parse(grant); err != nil {
-		return "", time.Time{}, invalid("token carries no TatNet connection; connect through the TatNet consent screen")
+		return Principal{}, time.Time{}, invalid("token carries no TatNet connection; connect through the TatNet consent screen")
 	}
-	return grant, claims.ExpiresAt.Time, nil
+	p := Principal{Grant: grant}
+	if v.cfg.RequireSSO || claims.Version != "" {
+		sub, err := uuid.Parse(claims.Subject)
+		if err != nil || sub.String() != claims.Subject || !sessionPattern.MatchString(claims.Version) || len(claims.Audience) != 1 || !v.now().Before(claims.ExpiresAt.Time) {
+			return Principal{}, time.Time{}, invalid("invalid OIDC session binding")
+		}
+		p.Session = claims.Subject + ":" + claims.Version
+	}
+	return p, claims.ExpiresAt.Time, nil
 }
 
 func info(p Principal, exp time.Time) *auth.TokenInfo {

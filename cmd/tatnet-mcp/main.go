@@ -71,7 +71,7 @@ func routes(lifetime context.Context, cfg config.Config, log *slog.Logger) http.
 
 	verifier := authn.NewVerifier(authn.Config{
 		APIBase: cfg.APIBaseURL, Issuer: cfg.OIDCIssuer, JWKSURL: cfg.OIDCJWKSURL,
-		Resources: resources(cfg), InternalSecret: cfg.InternalSecret,
+		Resources: resources(cfg), RequireSSO: cfg.RequireSSO, InternalSecret: cfg.InternalSecret,
 	}, &http.Client{Timeout: 10 * time.Second})
 	counted := func(ctx context.Context, token string, r *http.Request) (*auth.TokenInfo, error) {
 		ti, err := verifier.Verify(ctx, token, r)
@@ -114,7 +114,11 @@ func routes(lifetime context.Context, cfg config.Config, log *slog.Logger) http.
 				audiences = append(audiences, pub+resource.path)
 			}
 		}
-		mux.Handle("/oauth/register", dcr.Handler(cfg.OIDCIssuer+"/oauth2/register", audiences, nil))
+		endpoint := cfg.RegistrationURL
+		if endpoint == "" {
+			endpoint = cfg.OIDCIssuer + "/oauth2/register"
+		}
+		mux.Handle("/oauth/register", dcr.Handler(endpoint, audiences, &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.Handle("GET /metrics", metrics.Handler(cfg.MetricsToken))
