@@ -86,11 +86,73 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 			io.WriteString(w, `{"error":{"message":"grant revoked or SQL denied"}}`)
 			return
 		}
+		if r.URL.Path == "/supabase" && r.Method == "POST" {
+			var b map[string]any
+			if json.NewDecoder(r.Body).Decode(&b) != nil || b["confirm_cost_id"] != databaseID || b["name"] != "sample" || b["organization_id"] != databaseID {
+				t.Error("wrong purchase", b)
+			}
+			io.WriteString(w, `{"id":"`+databaseID+`","name":"sample","status":"provisioning","read_only":false}`)
+			return
+		}
 		if r.URL.Path == "/supabase" {
 			io.WriteString(w, `{"data":[{"id":"`+databaseID+`","name":"DB","status":"active","read_only":false}],"limit":50,"offset":0,"count":1}`)
 			return
 		}
 		switch r.URL.Path {
+		case "/supabase/feedback", "/supabase/feedback/delete":
+			var body map[string]any
+			if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("expected JSON POST")
+				return
+			}
+			if r.URL.Path == "/supabase/feedback" {
+				if body["feedback"] == "general" {
+					if body["project_id"] != nil {
+						t.Error("unexpected project")
+					}
+				} else if body["feedback"] != strings.Repeat("Ф", 1000) || body["project_id"] != databaseID {
+					t.Error("unexpected submission")
+				}
+				io.WriteString(w, `{"delete_token":"`+databaseID+`"}`)
+			} else {
+				if body["delete_token"] != databaseID || body["project_id"] != databaseID {
+					t.Error("wrong receipt or project")
+				}
+				io.WriteString(w, `{"deleted":true}`)
+			}
+			return
+		case "/supabase/account":
+			io.WriteString(w, `{"id":"`+databaseID+`","name":"org"}`)
+			return
+		case "/supabase/cost":
+			if r.URL.Query().Get("tier") != "pro" {
+				t.Error("missing tier")
+			}
+			io.WriteString(w, `{"organization_id":"`+databaseID+`","tier":"pro","monthly_rub":"1490","hourly_rub":"2.04"}`)
+			return
+		case "/supabase/confirm-cost":
+			var b map[string]any
+			if json.NewDecoder(r.Body).Decode(&b) != nil || b["monthly_rub"] != "1490" || b["confirmed"] != true || b["organization_id"] != databaseID {
+				t.Error("wrong confirmation", b)
+			}
+			io.WriteString(w, `{"confirm_cost_id":"`+databaseID+`","expires_at":"2026-12-29T11:00:00Z"}`)
+			return
+		case "/supabase/" + databaseID + "/lifecycle/pause", "/supabase/" + databaseID + "/lifecycle/restore":
+			if r.Method != "POST" {
+				t.Error("lifecycle method")
+			}
+			io.WriteString(w, `{"id":"`+databaseID+`","name":"sample","status":"active","read_only":false}`)
+			return
+		case "/supabase/" + databaseID + "/studio":
+			if r.Method != "POST" {
+				t.Error("unexpected Studio method")
+			}
+			if r.URL.Query().Get("check_only") == "true" {
+				io.WriteString(w, `{"status":"running","studio_url":"https://example.test","password":"hidden"}`)
+			} else {
+				io.WriteString(w, `{"status":"preparing","studio_url":null}`)
+			}
+			return
 		case "/supabase/" + databaseID + "/functions/example/deploy":
 			deployCalls.Add(1)
 			var body map[string]any
@@ -185,16 +247,57 @@ func TestSupabaseToolsForwardGrantAndDoNotRetrySQL(t *testing.T) {
 		"list_extensions": "pg_available_extensions", "list_migrations": "supabase_migrations.schema_migrations",
 		"list_storage_buckets": "storage.buckets", "list_policies": "pg_policies", "get_advisors": "rls_disabled",
 	}
-	if len(list.Tools) != 14+len(catalog) {
+	if len(list.Tools) != 40+len(catalog) {
 		t.Fatalf("unexpected set of database tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
+		switch tool.Name {
+		case "delete_feedback", "create_branch", "delete_branch", "merge_branch", "reset_branch", "rebase_branch", "delete_notebook", "apply_migration", "create_project", "pause_project", "restore_project", "update_storage_config":
+			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+				t.Fatal(tool.Name)
+			}
+			continue
+		case "submit_feedback", "create_notebook", "open_studio", "create_edge_function_secret", "confirm_cost":
+			if tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
+				t.Fatal("incorrect Studio annotations")
+			}
+			continue
+		}
 		if tool.Name != "execute_sql" && tool.Name != "deploy_edge_function" && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
 			t.Fatal("missing read-only hint", tool.Name)
 		}
 		if (tool.Name == "execute_sql" || tool.Name == "deploy_edge_function") && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.IdempotentHint) {
 			t.Fatal("unsafe SQL annotations")
 		}
+	}
+	for name, args := range map[string]map[string]any{
+		"list_organizations": {}, "get_organization": {"organization_id": databaseID},
+		"get_cost":       {"tier": "pro"},
+		"confirm_cost":   {"organization_id": databaseID, "tier": "pro", "name": "sample", "monthly_rub": "1490", "confirmed": true},
+		"create_project": {"organization_id": databaseID, "tier": "pro", "name": "sample", "confirm_cost_id": databaseID},
+		"pause_project":  {"database_id": databaseID, "confirmed": true}, "restore_project": {"database_id": databaseID, "confirmed": true},
+		"get_issues": {"database_id": databaseID, "limit": 12}, "get_storage_config": {"database_id": databaseID, "limit": 12},
+		"query_logs":                  {"database_id": databaseID, "sql": "SELECT severity, count(*) FROM postgres_logs GROUP BY severity"},
+		"create_edge_function_secret": {"database_id": databaseID, "check_only": true, "name": "MY_SECRET"},
+	} {
+		out, msg, bad := call(t, s, name, args)
+		if bad || len(out) == 0 || strings.Contains(msg, "hidden") {
+			t.Fatal(name, msg)
+		}
+		if name == "create_edge_function_secret" && out["entry_url"] != "https://example.test/project/default/functions/secrets" {
+			t.Fatal(out)
+		}
+		if name == "query_logs" && out["by_severity"] == nil {
+			t.Fatal(out)
+		}
+	}
+	studioArgs := map[string]any{"database_id": databaseID}
+	if out, msg, bad := call(t, s, "open_studio", studioArgs); bad || out["status"] != "preparing" || len(out) != 1 {
+		t.Fatal(out, msg)
+	}
+	studioArgs["check_only"] = true
+	if out, msg, bad := call(t, s, "open_studio", studioArgs); bad || out["studio_url"] != "https://example.test" || len(out) != 2 || strings.Contains(msg, "hidden") {
+		t.Fatal(out, msg)
 	}
 	deployArgs := map[string]any{"database_id": databaseID, "slug": "example", "files": map[string]string{"index.ts": "demo"}}
 	if out, msg, bad := call(t, s, "deploy_edge_function", deployArgs); bad || out["status"] != "queued" {
@@ -345,7 +448,7 @@ func TestSupabaseReadOnlyURL(t *testing.T) {
 	}
 	defer session.Close()
 	list, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(list.Tools) != 20 {
+	if err != nil || len(list.Tools) != 29 {
 		t.Fatal(list, err)
 	}
 	for _, tool := range list.Tools {
@@ -383,7 +486,7 @@ func testScopedConnection(t *testing.T, base, token string) {
 	}
 	all := connectScope("project_ref=" + databaseID)
 	catalog, err := all.ListTools(ctx, nil)
-	if err != nil || len(catalog.Tools) != 19 {
+	if err != nil || len(catalog.Tools) != 32 {
 		t.Fatal("bound catalog", err, catalog)
 	}
 	for _, tool := range catalog.Tools {
@@ -406,6 +509,40 @@ func testScopedConnection(t *testing.T, base, token string) {
 		if _, err := ro.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{}}); err == nil {
 			t.Fatal("allowed", name)
 		}
+	}
+	feedback := connectScope("project_ref=" + databaseID + "&features=feedback")
+	tools, err := feedback.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 2 {
+		t.Fatal(err, tools)
+	}
+	for _, tool := range tools.Tools {
+		raw, _ := json.Marshal(tool.InputSchema)
+		if strings.Contains(string(raw), "project_id") || tool.Annotations.ReadOnlyHint || tool.Annotations.OpenWorldHint == nil || !*tool.Annotations.OpenWorldHint {
+			t.Fatal("feedback schema", tool.Name)
+		}
+		if _, err := feedback.CallTool(ctx, &mcp.CallToolParams{Name: tool.Name, Arguments: map[string]any{"PROJECT_ID": databaseID}}); err == nil {
+			t.Fatal("overrode feedback project")
+		}
+	}
+	receipt, msg, bad := call(t, feedback, "submit_feedback", map[string]any{"feedback": strings.Repeat("Ф", 1000)})
+	if bad || receipt["delete_token"] != databaseID {
+		t.Fatal(msg)
+	}
+	gone, msg, bad := call(t, feedback, "delete_feedback", map[string]any{"delete_token": receipt["delete_token"]})
+	if bad || gone["deleted"] != true {
+		t.Fatal(msg)
+	}
+	general := connectScope("features=feedback")
+	if _, msg, bad := call(t, general, "submit_feedback", map[string]any{"feedback": "general", "project_id": nil}); bad {
+		t.Fatal(msg)
+	}
+	for _, input := range []string{"  ", strings.Repeat("Ф", 1001)} {
+		if _, _, bad := call(t, general, "submit_feedback", map[string]any{"feedback": input}); !bad {
+			t.Fatal("invalid text")
+		}
+	}
+	if _, _, bad := call(t, general, "delete_feedback", map[string]any{"delete_token": "not-a-receipt"}); !bad {
+		t.Fatal("invalid receipt")
 	}
 	dev := connectScope("project_ref=" + databaseID + "&features=development")
 	for _, key := range []string{"database_id", "DATABASE_ID"} {

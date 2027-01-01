@@ -357,6 +357,15 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `get_edge_function_build` | `supabase:deploy` | Inspect a build using its database ID, slug and build ID |
 | `list_edge_functions`, `get_edge_function` | `supabase:functions` | Function metadata and, for individual reads, source files up to 500 KB |
 | `query_logs` | `supabase:logs` | Latest PostgreSQL messages, 1–1440 minutes and up to 100 entries |
+| `list_organizations`, `get_organization` | selected database read or creation | Only the connected TatNet account |
+| `get_cost`, `confirm_cost`, `create_project` | `supabase:create` | Create a standalone database after explicit approval |
+| `pause_project`, `restore_project` | `supabase:lifecycle` | Pause or resume a selected database, no backup restoration |
+| `get_issues` | `supabase:query` | Local security, performance and invalid-index checks |
+| `apply_migration` | `supabase:sql` | Transactional script and version in Supabase CLI history |
+| `get_storage_config` | `supabase:query` | Read effective per-bucket upload restrictions |
+| `update_storage_config` | `supabase:sql` | Change per-bucket file size and MIME overrides without changing visibility |
+| `create_edge_function_secret` | `supabase:studio` | Return the Studio page for private entry by the user |
+| `open_studio` | `supabase:studio` | Start Studio or check readiness and return its browser link without credentials |
 | `get_project`, `get_project_url` | `supabase:read` | Selected project metadata and pinned API URL |
 | `get_publishable_keys` | `supabase:query` | Modern public client keys only, no legacy JWTs |
 | `generate_typescript_types` | `supabase:query` | TypeScript table and view types |
@@ -369,23 +378,99 @@ has its own protected-resource metadata and OAuth audience. It exposes only:
 | `list_extensions` | `supabase:query` | Available extensions and installed versions |
 | `list_migrations` | `supabase:query` | Supabase CLI versions and names, newest first |
 | `list_storage_buckets` | `supabase:query` | Bucket metadata and upload restrictions |
-| `get_advisors` | `supabase:query` | Local checks for RLS and primary keys |
+| `get_advisors` | `supabase:query` | Local checks for RLS, definer search paths, primary keys and foreign-key indexes |
 | `query_database` | `supabase:query` | One SQL statement in a PostgreSQL-enforced read-only transaction |
 | `execute_sql` | `supabase:sql` | SQL scripts as `owner_<ref>`; may alter schema, policies and delete data |
+
+### Supabase product feedback
+
+Use `submit_feedback` only with the user's approval. Pass `feedback` (1–1000
+characters) and optionally `project_id` (the TatNet database UUID). The recipient
+is the TatNet team. Exclude secrets, personal data, logs and database contents.
+Give the user the returned `delete_token`. To remove the message, call
+`delete_feedback` with the same author, account, optional project and token.
+A missing receipt returns `deleted=false`. Do not retry submissions automatically.
+
+The `feedback` tools are hidden with `read_only=true`. With `project_ref` both
+tools use the bound database. No SQL write permission is needed. The API stores
+feedback in private support storage under `mcp-feedback/supabase/`, separate
+from customer databases. It does not create tickets or notify other users.
+
+### Migration branches and notebooks
+
+For an existing ChatGPT connection, refresh tools in the plugin settings and
+open a new chat. Reconnect to change the database selection.
+
+- `create_branch` attaches an independently provisioned, empty Supabase database
+  (`branch_id`) to a parent (`database_id`). Select both in OAuth. Only the
+  migration statements are replayed. Rows, storage objects, keys, untracked
+  DDL, Edge Functions and settings are not cloned. Inspect scripts for seed
+  data and side effects. Keep sensitive data out of migration files.
+- `list_branches` checks the branch marker in each authorized database on
+  the requested page. Follow `next_offset` and check `unavailable`.
+- `rebase_branch` applies missing parent migrations to the branch.
+  `merge_branch` requires an up-to-date branch, and applies its additional
+  migrations to the parent. Resolve conflicting versions manually.
+- `reset_branch` requires reviewed `rollback_sql` to reverse branch-only
+  migrations. It removes their versions and applies missing parent versions
+  in one transaction. Verify the resulting schema. Untracked changes remain.
+- `delete_branch` detaches only. **Charges continue** until you delete the
+  separate database in [TatNet](https://min.tatnet.ru/supabase).
+- Preview each change without `confirmed`. Review both IDs, SQL and costs,
+  then repeat with the same arguments, `plan_id` and `confirmed=true`.
+  Both databases must be active. Read access is required on both and SQL
+  write on the destination. Each plan checks both histories, then locks and
+  checks the destination again. Concurrent source changes after that snapshot
+  need a subsequent sync. Use up to 100 named migrations with 14-digit
+  versions and saved statements. The encoded SQL transaction is capped at
+  100 KB. Use the normal migration pipeline for larger histories.
+
+`create_notebook` saves 1–10 cells (12 KB total) in `tatnet_mcp.notebooks`
+with SQL write permission. All database readers can inspect definitions.
+Never store secrets. Use `list_notebooks` and `get_notebook` to review the
+contents. Pass that exact `revision` and `confirmed=true` to `run_notebook`
+or `delete_notebook`. Only deletion requires write access. Markdown is text,
+SQL runs one read-only statement per cell (25 rows, 3 seconds), and logs
+use the PostgreSQL subset below with separate `supabase:logs` permission.
+Results are returned to the caller and never saved in the notebook.
 
 The server checks the public API contract on startup and every two minutes.
 Project client configuration, diagnostics and deployment appear only when their respective
 routes are available. Refresh cached tool lists after an API rollout.
 
+Creation requires a separate account-level opt-in. The OAuth client can approve
+paid purchases. Show the user the organization, database name, tier, hourly
+billing and monthly RUB rate from `get_cost`. After the user agrees, send the
+exact quoted price to `confirm_cost`, then use its one-time ID within five
+minutes with `create_project`. Never retry after an uncertain result. Verify
+the database in https://min.tatnet.ru/supabase and reconnect to select it.
+Creation alone grants no database access. Pausing interrupts connected apps.
+
+Use a unique 14-digit UTC migration version, snake_case name and up to 48 KB
+of SQL with no explicit transaction control. Review and confirm the SQL first.
+Storage overrides are bounded by the service maximum of 50 MiB. No global
+Storage service settings change. Enter Edge secrets only in the Studio browser
+form. The tool does not receive values or claim that a secret was saved.
+
+`query_logs` supports substring search, severity and a bounded SQL subset over
+PostgreSQL messages. Use `SELECT * FROM postgres_logs WHERE severity = 'ERROR' LIMIT 20`
+or `SELECT severity, count(*) FROM postgres_logs GROUP BY severity`. Counts
+cover the returned sample only. Severity filtering scans at most 1000 entries.
+
+To use `open_studio`, enable Studio access for the selected databases during OAuth
+consent. Reconnect existing grants to opt in. SQL write access is optional.
+If the result is `preparing`, call again with `check_only=true`. Open the
+`running` link in your browser and sign in there. Never send passwords to chat.
+
 Use `https://mcp.tatnet.cloud/supabase/mcp?read_only=true` to remove
-`execute_sql` and `deploy_edge_function` from this connection. The flag applies to each request. Choose
+all write tools including Studio launch, migrations, purchases and lifecycle changes. The flag applies to each request. Choose
 read access during OAuth consent to enforce the restriction on the grant itself.
 OAuth resource discovery uses the canonical URL without the query string.
 
 To bind one database, set `project_ref` to its TatNet database UUID. The server
-omits account tools, supplies the UUID and rejects explicit `database_id` arguments.
+omits account and branching tools, supplies the UUID and rejects explicit `database_id` arguments.
 Use `features=database,debugging` to select groups. Supported groups are
-`account`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
+`account`, `branching`, `feedback`, `notebooks`, `database`, `debugging`, `development`, `functions`, `storage` and `docs`.
 Omit `features` for all available groups. Filters apply to both listing and calling
 tools on each request. They do not narrow the underlying token. Select only the
 intended database during OAuth consent. Example (replace the sample UUID):

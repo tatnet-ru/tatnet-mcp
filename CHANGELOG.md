@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.16.0
+
+- Submit and remove TatNet Supabase product feedback with an author-scoped
+  receipt and optional project binding. Both tools respect read-only mode.
+
+## 1.15.0
+
+- Preview and apply migration branches between separately authorized Supabase
+  databases. Detaching preserves the database and its billing.
+- Save, review, run and remove database notebooks. SQL cells are read-only.
+  Logs retain their own permission check.
+
+## 1.14.0
+
+- Add scoped project lifecycle, purchase confirmation, migration history writes,
+  Storage bucket configuration, private Edge secret entry, database issues,
+  additional advisors and bounded PostgreSQL log search and aggregation.
+
+## 1.13.0
+
+- Add open_studio on the Supabase endpoint with explicit consent, readiness checks and a browser link without credentials.
+
 ## 1.10.0
 
 - Read Kafka ISR health and committed-offset consumer lag through scoped
